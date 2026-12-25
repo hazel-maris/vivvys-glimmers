@@ -690,6 +690,77 @@ addPhotoButton.addEventListener(
 
 
 // ============================================================
+// PREPARE PHOTOS FOR UPLOAD
+// ============================================================
+
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const PHOTO_EXTENSIONS = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic"
+};
+
+// Keep small photos untouched; resize oversized photos on the
+// device before uploading so phone camera images fit the limit.
+async function preparePhoto(file) {
+  if (!Object.prototype.hasOwnProperty.call(PHOTO_EXTENSIONS, file.type)) {
+    throw new Error("Please choose a JPG, PNG, WEBP, or HEIC photo.");
+  }
+
+  if (file.size <= MAX_PHOTO_BYTES) {
+    return file;
+  }
+
+  const url = URL.createObjectURL(file);
+  const canvas = document.createElement("canvas");
+
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(
+        "Couldn't resize this photo. Try saving it as a JPEG first."
+      ));
+      img.src = url;
+    });
+
+    let scale = Math.min(
+      1, 2560 / Math.max(image.naturalWidth, image.naturalHeight)
+    );
+
+    // Retry at smaller dimensions if the first JPEG still exceeds the limit.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Couldn't resize this photo.");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise(resolve =>
+        canvas.toBlob(resolve, "image/jpeg", 0.88)
+      );
+
+      if (blob && blob.size > 0 && blob.size <= MAX_PHOTO_BYTES) {
+        return blob;
+      }
+
+      scale *= 0.7;
+    }
+
+    throw new Error("Couldn't make this photo small enough. Try a smaller copy.");
+  } finally {
+    URL.revokeObjectURL(url);
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+
+// ============================================================
 // UPLOAD PHOTO
 // ============================================================
 
@@ -714,27 +785,14 @@ photoInput.addEventListener(
         throw new Error("Please sign in again.");
       }
 
-      const allowedTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/heic"
-      ];
-
-      if (!allowedTypes.includes(file.type)) {
-        throw new Error(
-          "Please choose a JPG, PNG, WEBP, or HEIC photo."
-        );
+      if (file.size > MAX_PHOTO_BYTES) {
+        setStatus("Resizing your photo...");
       }
 
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error(
-          "This photo is too large. Please choose one under 10 MB."
-        );
-      }
+      const uploadFile = await preparePhoto(file);
+      const fileExtension = PHOTO_EXTENSIONS[uploadFile.type];
 
-      const fileExtension =
-        file.name.split(".").pop().toLowerCase();
+      setStatus("Saving your photo...");
 
       const storagePath = [
         userData.user.id,
@@ -744,8 +802,8 @@ photoInput.addEventListener(
       const { error: uploadError } =
         await db.storage
           .from("vivvy-photos")
-          .upload(storagePath, file, {
-            contentType: file.type,
+          .upload(storagePath, uploadFile, {
+            contentType: uploadFile.type,
             upsert: false
           });
 
@@ -842,6 +900,7 @@ bulkUploadButton.addEventListener(
 
     let successful = 0;
     let failed = 0;
+    let firstFailure = "";
 
     const { data: userData, error: userError } =
       await db.auth.getUser();
@@ -861,23 +920,16 @@ bulkUploadButton.addEventListener(
         `Uploading ${index + 1} of ${files.length}...`;
 
       try {
-        const allowedTypes = [
-          "image/jpeg",
-          "image/png",
-          "image/webp",
-          "image/heic"
-        ];
-
-        if (!allowedTypes.includes(file.type)) {
-          throw new Error("Unsupported image type");
+        if (file.size > MAX_PHOTO_BYTES) {
+          bulkUploadStatus.textContent =
+            `Resizing photo ${index + 1} of ${files.length}...`;
         }
 
-        if (file.size > 10 * 1024 * 1024) {
-          throw new Error("Image exceeds 10 MB");
-        }
+        const uploadFile = await preparePhoto(file);
+        const extension = PHOTO_EXTENSIONS[uploadFile.type];
 
-        const extension =
-          file.name.split(".").pop().toLowerCase();
+        bulkUploadStatus.textContent =
+          `Uploading ${index + 1} of ${files.length}...`;
 
         const storagePath =
           `${userId}/${crypto.randomUUID()}.${extension}`;
@@ -885,8 +937,8 @@ bulkUploadButton.addEventListener(
         const { error: uploadError } =
           await db.storage
             .from("vivvy-photos")
-            .upload(storagePath, file, {
-              contentType: file.type,
+            .upload(storagePath, uploadFile, {
+              contentType: uploadFile.type,
               upsert: false
             });
 
@@ -918,12 +970,13 @@ bulkUploadButton.addEventListener(
         );
 
         failed++;
+        if (!firstFailure) firstFailure = error.message || "Upload failed.";
       }
     }
 
     bulkUploadStatus.textContent =
       `${successful} photos added! ` +
-      `${failed} failed.`;
+      `${failed} failed.` + (firstFailure ? ` ${firstFailure}` : "");
 
     bulkPhotoInput.value = "";
     bulkUploadButton.disabled = false;
