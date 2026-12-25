@@ -6,7 +6,7 @@
   <title>Vivvy's Glimmers</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=2" defer></script>
 </head>
 <body>
   <main>
@@ -28,7 +28,8 @@
         <section id="glimmer-section" hidden>
           <h2>Good morning, Vivvy ♡</h2>
           <h3>Today's Glimmer</h3>
-          <p id="daily-glimmer">Loading your glimmer...</p>
+          <p id="daily-glimmer" aria-live="polite" aria-atomic="true">Loading your glimmer...</p>
+          <button id="next-glimmer-button" type="button" hidden>Show Another Glimmer ♡</button>
         </section>
 
         <section id="add-memories-section" hidden>

@@ -38,6 +38,12 @@ const glimmerSection =
 const dailyGlimmer =
   document.getElementById("daily-glimmer");
 
+const glimmerHeading =
+  glimmerSection.querySelector("h3");
+
+const nextGlimmerButton =
+  document.getElementById("next-glimmer-button");
+
 const statusElement =
   document.getElementById("status");
 
@@ -88,9 +94,12 @@ function getDailyGlimmer(glimmers) {
 
   const storageKey = "vivvy-daily-glimmer";
 
-  const saved = JSON.parse(
-    localStorage.getItem(storageKey) || "null"
-  );
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+  } catch {
+    localStorage.removeItem(storageKey);
+  }
 
   if (saved?.date === dateKey) {
     const existing = glimmers.find(
@@ -125,11 +134,41 @@ function getDailyGlimmer(glimmers) {
 // LOAD GLIMMERS
 // ============================================================
 
-async function loadGlimmer() {
+let availableGlimmers = [];
+let glimmerQueue = [];
+let currentGlimmerId = null;
+let dailyGlimmerId = null;
+let glimmerLoadVersion = 0;
+
+function displayGlimmer(glimmer) {
+  currentGlimmerId = glimmer.id;
+  dailyGlimmer.textContent = glimmer.content;
+  glimmerHeading.textContent = glimmer.id === dailyGlimmerId
+    ? "Today's Glimmer"
+    : "Another Glimmer";
+}
+
+function clearGlimmers() {
+  glimmerLoadVersion++;
+  availableGlimmers = [];
+  glimmerQueue = [];
+  currentGlimmerId = null;
+  dailyGlimmerId = null;
+  glimmerHeading.textContent = "Today's Glimmer";
+  dailyGlimmer.textContent = "";
+  if (nextGlimmerButton) nextGlimmerButton.hidden = true;
+}
+
+async function loadGlimmer({ preserveCurrent = false } = {}) {
+  const version = ++glimmerLoadVersion;
+
   const { data, error } = await db
     .from("glimmers")
     .select("id, content")
     .order("id");
+
+  // A sign-out or a more recent load may have superseded this request.
+  if (version !== glimmerLoadVersion) return;
 
   if (error) {
     setStatus(error.message);
@@ -137,17 +176,44 @@ async function loadGlimmer() {
   }
 
   if (!data || data.length === 0) {
-    dailyGlimmer.textContent =
-      "Your glimmers will appear here ♡";
-
+    clearGlimmers();
+    dailyGlimmer.textContent = "Your glimmers will appear here ♡";
     return;
   }
 
-  const selected = getDailyGlimmer(data);
+  const previousIds = new Set(availableGlimmers.map(glimmer => glimmer.id));
+  const daily = getDailyGlimmer(data);
+  dailyGlimmerId = daily.id;
+  const current = preserveCurrent
+    ? data.find(glimmer => glimmer.id === currentGlimmerId)
+    : null;
 
-  dailyGlimmer.textContent = selected.content;
+  availableGlimmers = data;
+  displayGlimmer(current || daily);
+
+  if (current) {
+    // Keep the existing shuffled queue and add newly saved glimmers.
+    const availableIds = new Set(data.map(glimmer => glimmer.id));
+    glimmerQueue = glimmerQueue.filter(id => availableIds.has(id));
+    const added = data.filter(glimmer => !previousIds.has(glimmer.id));
+    glimmerQueue.push(...shuffleIds(added, currentGlimmerId));
+  } else {
+    glimmerQueue = shuffleIds(data, currentGlimmerId);
+  }
+
+  if (nextGlimmerButton) nextGlimmerButton.hidden = data.length < 2;
 }
 
+nextGlimmerButton?.addEventListener("click", () => {
+  if (availableGlimmers.length < 2) return;
+  if (glimmerQueue.length === 0) {
+    glimmerQueue = shuffleIds(availableGlimmers, currentGlimmerId);
+  }
+
+  const nextId = glimmerQueue.shift();
+  const nextGlimmer = availableGlimmers.find(glimmer => glimmer.id === nextId);
+  if (nextGlimmer) displayGlimmer(nextGlimmer);
+});
 
 
 // ============================================================
@@ -214,7 +280,7 @@ signOutButton?.addEventListener("click", async () => {
   addGlimmerForm.hidden = true;
   addGlimmerButton.hidden = false;
 
-  dailyGlimmer.textContent = "";
+  clearGlimmers();
   dailyPhoto.removeAttribute("src");
   dailyPhoto.hidden = true;
   if (openPhotoButton) openPhotoButton.hidden = true;
@@ -368,6 +434,7 @@ addGlimmerForm.addEventListener(
     addGlimmerButton.hidden = false;
 
     setStatus(`Your glimmer was saved! ♡ "${content}"`);
+    await loadGlimmer({ preserveCurrent: true });
     }
 );
 
@@ -477,10 +544,10 @@ document.addEventListener(
 let photoQueue = [];
 let currentPhotoId = null;
 
-function shufflePhotos(photos, excludeId = null) {
-  const ids = photos
-    .filter(photo => photo.id !== excludeId)
-    .map(photo => photo.id);
+function shuffleIds(items, excludeId = null) {
+  const ids = items
+    .filter(item => item.id !== excludeId)
+    .map(item => item.id);
 
   // Fisher-Yates shuffle
   for (let i = ids.length - 1; i > 0; i--) {
@@ -631,7 +698,7 @@ async function loadPhoto() {
 
   await displayPhoto(selected);
 
-  photoQueue = shufflePhotos(
+  photoQueue = shuffleIds(
     availablePhotos,
     selected.id
   );
@@ -655,7 +722,7 @@ nextPhotoButton.addEventListener(
     nextPhotoButton.disabled = true;
 
     if (photoQueue.length === 0) {
-      photoQueue = shufflePhotos(
+      photoQueue = shuffleIds(
         availablePhotos,
         currentPhotoId
       );
