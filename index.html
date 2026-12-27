@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f3f8">
   <title>Vivvy's Glimmers</title>
-  <link rel="stylesheet" href="style.css?v=2.0.0-phase-1">
+  <link rel="stylesheet" href="style.css?v=2.0.0-phase-2">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" defer></script>
-  <script type="module" src="js/main.js?v=2.0.0-phase-1"></script>
+  <script type="module" src="js/main.js?v=2.0.0-phase-2"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -164,14 +164,52 @@
   </dialog>
 
   <!-- FULLSCREEN PHOTO VIEWER -->
-  <dialog id="photo-viewer" class="photo-viewer" aria-label="Enlarged memory">
-    <button id="close-photo-viewer" class="photo-viewer-close" type="button" aria-label="Close enlarged memory">
-      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-        <path d="M5 5L19 19M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
-      </svg>
-    </button>
+  <dialog id="photo-viewer" class="photo-viewer" aria-label="Photo viewer">
+    <div class="viewer-top">
+      <p id="viewer-counter" class="viewer-counter" hidden></p>
+      <button id="close-photo-viewer" class="photo-viewer-close" type="button" aria-label="Close photo">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+          <path d="M5 5L19 19M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
     <div class="photo-viewer-stage">
       <img id="enlarged-photo" alt="">
+      <p id="viewer-loading" class="viewer-loading" role="status" hidden>Loading...</p>
+    </div>
+
+    <button id="viewer-prev" class="viewer-nav viewer-prev" type="button" aria-label="Previous photo" hidden>
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button id="viewer-next" class="viewer-nav viewer-next" type="button" aria-label="Next photo" hidden>
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+
+    <div id="viewer-info" class="viewer-info" hidden>
+      <div id="viewer-caption" class="viewer-caption" hidden>
+        <p id="viewer-title" class="viewer-title"></p>
+        <p id="viewer-description" class="viewer-description"></p>
+      </div>
+      <div class="viewer-actions">
+        <button id="viewer-favorite" class="favorite-button" type="button" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+          <span>Add to favorites</span>
+        </button>
+        <button id="viewer-edit" class="button-secondary" type="button">Add details</button>
+      </div>
+      <p id="viewer-status" class="viewer-status" role="status" aria-live="polite"></p>
+      <form id="viewer-details-form" class="viewer-form" hidden>
+        <label for="viewer-title-input">Title <span class="optional">(optional)</span></label>
+        <input id="viewer-title-input" type="text" maxlength="120" placeholder="Like “Beach day with the kids”">
+        <label for="viewer-description-input">Description <span class="optional">(optional)</span></label>
+        <textarea id="viewer-description-input" rows="3" maxlength="2000" placeholder="Anything you'd like to remember about it"></textarea>
+        <p id="viewer-details-error" class="form-error" role="alert"></p>
+        <div class="form-row">
+          <button type="submit">Save</button>
+          <button id="viewer-details-cancel" type="button" class="button-secondary">Cancel</button>
+        </div>
+      </form>
     </div>
   </dialog>
 

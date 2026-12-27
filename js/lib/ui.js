@@ -51,7 +51,8 @@ export function confirmDialog({
   message = "",
   confirmLabel = "Yes",
   cancelLabel = "Cancel",
-  danger = false
+  danger = false,
+  returnFocus
 } = {}) {
   confirmEl.querySelector("[data-confirm-title]").textContent = title;
   confirmEl.querySelector("[data-confirm-message]").textContent = message;
@@ -78,7 +79,7 @@ export function confirmDialog({
     no.addEventListener("click", onNo);
     confirmEl.addEventListener("close", onClose);
 
-    openDialog(confirmEl);
+    openDialog(confirmEl, { returnFocus });
     // Safer default: focus "Cancel" so Enter never deletes by accident.
     no.focus();
   });
@@ -92,14 +93,18 @@ export function confirmDialog({
 
 // Safari doesn't focus buttons when clicked, so callers pass the
 // opening button as returnFocus rather than relying on activeElement.
+// returnFocus: false means the caller restores focus itself.
 export function openDialog(dialog, { returnFocus } = {}) {
   if (dialog.open) return;
-  const active = document.activeElement;
-  const opener = returnFocus ||
-    (active && active !== document.body ? active : null);
-  dialog.addEventListener("close", () => {
-    if (opener && document.contains(opener)) opener.focus();
-  }, { once: true });
+  if (returnFocus !== false) {
+    // Safari focuses <main> (not the button) on click, so ignore that.
+    const active = document.activeElement;
+    const opener = returnFocus ||
+      (active && active !== document.body && active.id !== "main" ? active : null);
+    dialog.addEventListener("close", () => {
+      if (opener && document.contains(opener)) opener.focus();
+    }, { once: true });
+  }
   dialog.showModal();
 }
 

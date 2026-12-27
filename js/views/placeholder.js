@@ -1,6 +1,6 @@
 // ============================================================
 // PLACEHOLDER VIEWS
-// Glimmers, Photos, Videos and Albums are filled in by later phases.
+// Videos (phase 4) and Albums (phase 5) are filled in later.
 // Each one already has its page, heading and an empty state.
 // ============================================================
 
@@ -20,20 +20,6 @@ function placeholderView({ id, title, icon, message }) {
     }
   };
 }
-
-export const glimmersView = placeholderView({
-  id: "glimmers",
-  title: "Glimmers",
-  icon: "sparkle",
-  message: "Soon every glimmer you've saved will be here to read, search and favorite."
-});
-
-export const photosView = placeholderView({
-  id: "photos",
-  title: "Photos",
-  icon: "photo",
-  message: "Soon all of your photos will be here in one big gallery."
-});
 
 export const videosView = placeholderView({
   id: "videos",

@@ -1,15 +1,18 @@
 // ============================================================
 // VIVVY'S GLIMMERS — APP STARTUP
-// Sign-in, navigation between views, the Add dialog, sign-out.
+// Sign-in, navigation between views, sign-out.
 // ============================================================
 
 import { APP_VERSION } from "./config.js";
 import { db, getCurrentUser } from "./supabase.js";
 import { parseRoute, routeHref, DEFAULT_ROUTE } from "./lib/router.js";
-import { toast, clearToast, setBusy, openDialog, closeAllDialogs } from "./lib/ui.js";
-import { PHOTO_ACCEPT, uploadPhotos } from "./lib/upload.js";
+import { toast, clearToast, setBusy, closeAllDialogs } from "./lib/ui.js";
+import { initAddDialog, openAddMenu, resetAddDialog } from "./lib/add-dialog.js";
+import { clearSignedUrls } from "./lib/photo-urls.js";
 import { homeView } from "./views/home.js";
-import { glimmersView, photosView, videosView, albumsView } from "./views/placeholder.js";
+import { glimmersView } from "./views/glimmers.js";
+import { photosView } from "./views/photos.js";
+import { videosView, albumsView } from "./views/placeholder.js";
 
 window.__vivvyStarted = true;
 
@@ -28,7 +31,6 @@ const loginStatus = document.getElementById("login-status");
 const appNav = document.getElementById("app-nav");
 const appViews = document.getElementById("app-views");
 const addButton = document.getElementById("add-button");
-const appFooter = document.getElementById("app-footer");
 const signOutButton = document.getElementById("sign-out-button");
 
 document.querySelectorAll("[data-app-version]").forEach(el => {
@@ -37,6 +39,9 @@ document.querySelectorAll("[data-app-version]").forEach(el => {
 
 let user = null;
 let currentRoute = null;
+
+initAddDialog({ currentUser: () => user });
+addButton.addEventListener("click", () => openAddMenu(addButton));
 
 
 // ============================================================
@@ -119,6 +124,7 @@ function clearPrivateContent() {
   clearToast();
   Object.values(views).forEach(view => view.reset?.());
   resetAddDialog();
+  clearSignedUrls();
 
   appNav.hidden = true;
   appViews.hidden = true;
@@ -181,145 +187,6 @@ db.auth.onAuthStateChange(event => {
       if (user) clearPrivateContent();
     }, 0);
   }
-});
-
-
-// ============================================================
-// ADD DIALOG — glimmer or photos, from any page
-// ============================================================
-
-const addDialog = document.getElementById("add-dialog");
-const addPanels = {
-  menu: addDialog.querySelector('[data-panel="menu"]'),
-  glimmer: addDialog.querySelector('[data-panel="glimmer"]'),
-  photos: addDialog.querySelector('[data-panel="photos"]')
-};
-const addGlimmerForm = document.getElementById("add-glimmer-form");
-const newGlimmerInput = document.getElementById("new-glimmer");
-const glimmerError = document.getElementById("glimmer-error");
-const photoInput = document.getElementById("add-photo-input");
-const photoProgress = document.getElementById("photo-progress");
-const photoDoneButton = document.getElementById("photo-done-button");
-let uploading = false;
-
-photoInput.accept = PHOTO_ACCEPT;
-
-function showPanel(name) {
-  Object.entries(addPanels).forEach(([key, panel]) => {
-    panel.hidden = key !== name;
-  });
-}
-
-function resetAddDialog() {
-  addGlimmerForm.reset();
-  glimmerError.textContent = "";
-  photoInput.value = "";
-  photoProgress.textContent = "";
-  photoDoneButton.hidden = true;
-  showPanel("menu");
-}
-
-addButton.addEventListener("click", () => {
-  resetAddDialog();
-  openDialog(addDialog, { returnFocus: addButton });
-  addPanels.menu.querySelector("button").focus();
-});
-
-addDialog.addEventListener("click", event => {
-  // Tapping outside the box closes it (but not mid-upload).
-  if (event.target === addDialog && !uploading) addDialog.close();
-});
-
-function setUploading(value) {
-  uploading = value;
-  addDialog.querySelectorAll("[data-close-dialog], [data-back]").forEach(button => {
-    button.disabled = value;
-  });
-}
-
-addDialog.addEventListener("cancel", event => {
-  // Keep the dialog open while photos are still uploading.
-  if (uploading) event.preventDefault();
-});
-
-addDialog.querySelectorAll("[data-close-dialog]").forEach(button => {
-  button.addEventListener("click", () => addDialog.close());
-});
-
-addDialog.querySelectorAll("[data-back]").forEach(button => {
-  button.addEventListener("click", () => {
-    showPanel("menu");
-    addPanels.menu.querySelector("button").focus();
-  });
-});
-
-document.getElementById("choose-glimmer").addEventListener("click", () => {
-  showPanel("glimmer");
-  newGlimmerInput.focus();
-});
-
-document.getElementById("choose-photos").addEventListener("click", () => {
-  // Must run inside the click so phones allow the photo picker.
-  photoInput.click();
-});
-
-addGlimmerForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const content = newGlimmerInput.value.trim();
-  if (!content) return;
-
-  const save = addGlimmerForm.querySelector('button[type="submit"]');
-  setBusy(save, true, "Saving...");
-  glimmerError.textContent = "";
-  const { error } = await db.from("glimmers").insert({ content });
-  setBusy(save, false);
-
-  if (error) {
-    // Shown inside the dialog: a toast would sit behind it.
-    console.error("Glimmer save error:", error);
-    glimmerError.textContent = "Couldn't save your glimmer. Please try again.";
-    return;
-  }
-
-  addDialog.close();
-  toast(`Your glimmer was saved! ♡ "${content}"`, { tone: "success" });
-  await homeView.refreshGlimmers();
-});
-
-photoInput.addEventListener("change", async () => {
-  const files = Array.from(photoInput.files);
-  if (!files.length || !user) return;
-
-  showPanel("photos");
-  setUploading(true);
-  photoDoneButton.hidden = true;
-  photoProgress.focus();
-
-  const result = await uploadPhotos(files, user.id, {
-    onProgress: ({ index, total }) => {
-      photoProgress.textContent = total === 1
-        ? "Saving your photo..."
-        : `Saving photo ${index + 1} of ${total}...`;
-    }
-  });
-
-  setUploading(false);
-  photoInput.value = "";
-
-  const saved = result.saved.length;
-  if (result.failed === 0) {
-    photoProgress.textContent = saved === 1
-      ? "Your photo was saved! ♡"
-      : `${saved} photos were saved! ♡`;
-  } else {
-    photoProgress.textContent =
-      `${saved} saved, ${result.failed} couldn't be saved. ${result.firstFailure}`;
-  }
-
-  photoDoneButton.hidden = false;
-  photoDoneButton.focus();
-
-  if (saved) await homeView.refreshPhotos();
 });
 
 

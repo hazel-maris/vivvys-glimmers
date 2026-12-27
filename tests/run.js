@@ -7,6 +7,10 @@
 
 import { localDateKey, shuffleIds, pickDaily, ShuffleQueue } from "../js/lib/random.js";
 import { parseRoute, routeHref } from "../js/lib/router.js";
+import {
+  normalizeText, matchesSearch, sortByCreated, filterGlimmers, filterPhotos,
+  visibleCount, formatDay, plural, optionalText
+} from "../js/lib/collections.js";
 
 const log = typeof print === "function" ? print : console.log;
 let passed = 0;
@@ -176,6 +180,81 @@ test("parseRoute ignores case, extra parts and missing slash", () => {
 
 test("routeHref builds hash links", () => {
   equal(routeHref("photos"), "#/photos");
+});
+
+
+log("collections.js");
+
+const g = [
+  { id: "1", content: "Coffee at the Café with June", created_at: "2026-10-18T10:00:00Z", is_favorite: false },
+  { id: "2", content: "The garden roses bloomed", created_at: "2026-12-01T09:00:00Z", is_favorite: true },
+  { id: "3", content: "June called to say hello", created_at: "2026-11-05T12:00:00Z", is_favorite: true },
+  { id: "4", content: "Grandma's apple pie", created_at: "2026-11-05T12:00:00Z", is_favorite: false }
+];
+
+test("normalizeText ignores case, accents and curly apostrophes", () => {
+  equal(normalizeText("  Café ÉCLAIR "), "cafe eclair");
+  equal(normalizeText("Grandma’s"), "grandma's");
+  equal(normalizeText(null), "");
+});
+
+test("matchesSearch needs every word, in any order", () => {
+  truthy(matchesSearch("Coffee at the Café with June", "june cafe"));
+  truthy(!matchesSearch("Coffee at the Café with June", "june tea"));
+  truthy(matchesSearch("anything", "   "));
+});
+
+test("search finds a straight apostrophe typed against a curly one", () => {
+  truthy(matchesSearch("Grandma’s apple pie", "grandma's"));
+});
+
+test("sortByCreated newest and oldest, ties stable by id", () => {
+  equal(sortByCreated(g, "newest").map(x => x.id), ["2", "4", "3", "1"]);
+  equal(sortByCreated(g, "oldest").map(x => x.id), ["1", "3", "4", "2"]);
+});
+
+test("sortByCreated doesn't change the original list", () => {
+  const before = g.map(x => x.id);
+  sortByCreated(g, "oldest");
+  equal(g.map(x => x.id), before);
+});
+
+test("filterGlimmers combines search, favorites and order", () => {
+  equal(filterGlimmers(g, { query: "june" }).map(x => x.id), ["3", "1"]);
+  equal(filterGlimmers(g, { favoritesOnly: true }).map(x => x.id), ["2", "3"]);
+  equal(filterGlimmers(g, { query: "june", favoritesOnly: true, order: "oldest" }).map(x => x.id), ["3"]);
+  equal(filterGlimmers(g, { query: "nothing like this" }), []);
+});
+
+test("filterPhotos favorites and order", () => {
+  equal(filterPhotos(g, { favoritesOnly: true, order: "oldest" }).map(x => x.id), ["3", "2"]);
+  equal(filterPhotos(g).length, 4);
+});
+
+test("visibleCount pages through 24 at a time", () => {
+  equal(visibleCount(95, 24, 1), 24);
+  equal(visibleCount(95, 24, 4), 95);
+  equal(visibleCount(10, 24, 1), 10);
+  equal(visibleCount(0, 24, 1), 0);
+  equal(visibleCount(95, 24, 0), 24);
+});
+
+test("formatDay shows a readable day and survives bad input", () => {
+  equal(formatDay("2026-10-18T17:35:50Z", "en-GB", "UTC"), "18 Oct 2026");
+  equal(formatDay("2026-10-18T23:30:00Z", "en-US", "America/New_York"), "Oct 18, 2026");
+  equal(formatDay("not a date"), "");
+});
+
+test("plural", () => {
+  equal(plural(1, "glimmer"), "1 glimmer");
+  equal(plural(56, "glimmer"), "56 glimmers");
+  equal(plural(0, "photo"), "0 photos");
+});
+
+test("optionalText trims and turns blanks into null", () => {
+  equal(optionalText("  Beach day "), "Beach day");
+  equal(optionalText("   "), null);
+  equal(optionalText(undefined), null);
 });
 
 

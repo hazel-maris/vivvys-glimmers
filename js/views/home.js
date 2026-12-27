@@ -3,9 +3,10 @@
 // ============================================================
 
 import { db } from "../supabase.js";
-import { PHOTO_BUCKET, SIGNED_URL_SECONDS } from "../config.js";
 import { pickDaily, ShuffleQueue } from "../lib/random.js";
 import { openViewer } from "../lib/viewer.js";
+import { signedUrl } from "../lib/photo-urls.js";
+import { on } from "../lib/events.js";
 
 const glimmerText = document.getElementById("daily-glimmer");
 const glimmerHeading = document.getElementById("glimmer-heading");
@@ -101,14 +102,16 @@ async function showPhoto(item) {
   photo.hidden = true;
   photoButton.hidden = true;
 
-  const { data, error } = await db.storage
-    .from(PHOTO_BUCKET)
-    .createSignedUrl(item.storage_path, SIGNED_URL_SECONDS);
+  let url = null;
+  try {
+    url = await signedUrl(item.storage_path);
+  } catch (error) {
+    console.error("Photo display error:", error);
+  }
 
   if (run !== generation) return;
 
-  if (error) {
-    console.error("Photo display error:", error);
+  if (!url) {
     photoMessage.textContent = "Couldn't open this memory.";
     return;
   }
@@ -125,7 +128,7 @@ async function showPhoto(item) {
     hidePhoto("Couldn't display this memory.");
   };
 
-  photo.src = data.signedUrl;
+  photo.src = url;
   photos.currentId = item.id;
 }
 
@@ -192,16 +195,6 @@ export const homeView = {
     await Promise.all([loadGlimmers(), loadPhotos()]);
   },
 
-  // Called when something was added elsewhere.
-  async refreshGlimmers() {
-    if (loaded) await loadGlimmers({ preserveCurrent: true });
-  },
-
-  async refreshPhotos() {
-    // Today's pick is remembered, so this keeps the same daily photo.
-    if (loaded) await loadPhotos();
-  },
-
   // Sign-out: remove every private thing from the page.
   reset() {
     generation++;
@@ -220,3 +213,15 @@ export const homeView = {
     nextPhotoButton.disabled = false;
   }
 };
+
+
+// Glimmers added, edited or deleted elsewhere: keep the one on screen
+// (with its new text), or pick again if it was deleted.
+on("glimmers-changed", () => {
+  if (loaded) loadGlimmers({ preserveCurrent: true });
+});
+
+// New photos: today's pick is remembered, so the daily photo stays.
+on("photos-changed", () => {
+  if (loaded) loadPhotos();
+});
