@@ -5,7 +5,7 @@
 // Also runs under Node: node tests/run.js
 // ============================================================
 
-import { localDateKey, shuffleIds, pickDaily, ShuffleQueue } from "../js/lib/random.js";
+import { localDateKey, shuffleIds, pickDaily, ShuffleQueue, pickRandom } from "../js/lib/random.js";
 import { parseRoute, routeHref } from "../js/lib/router.js";
 import {
   normalizeText, matchesSearch, sortByCreated, filterGlimmers, filterPhotos,
@@ -571,6 +571,26 @@ test("filterVideos searches every title, channel and description", () => {
   equal(filterVideos(list, { favoritesOnly: true }).map(v => v.id), ["1"]);
   equal(filterVideos(list, {}).map(v => v.id), ["2", "1"]);
   equal(filterVideos(list, { order: "oldest" }).map(v => v.id), ["1", "2"]);
+});
+
+
+log("random photo on each visit");
+test("pickRandom never repeats the last photo when there's another", () => {
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  for (let i = 0; i < 50; i++) {
+    truthy(pickRandom(items, { avoidId: "b" }).id !== "b");
+  }
+});
+test("pickRandom spreads across all the others", () => {
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const seen = new Set();
+  for (const r of [0, 0.4, 0.6, 0.99]) seen.add(pickRandom(items, { avoidId: "a", random: () => r }).id);
+  equal([...seen].sort(), ["b", "c"]);
+});
+test("pickRandom with one photo, an unknown last photo, or none", () => {
+  equal(pickRandom([{ id: "a" }], { avoidId: "a" }).id, "a");
+  equal(pickRandom([{ id: "a" }, { id: "b" }], { avoidId: "zzz", random: () => 0 }).id, "a");
+  equal(pickRandom([]), null);
 });
 
 

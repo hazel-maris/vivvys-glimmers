@@ -3,7 +3,7 @@
 // ============================================================
 
 import { db } from "../supabase.js";
-import { pickDaily, ShuffleQueue } from "../lib/random.js";
+import { pickDaily, pickRandom, ShuffleQueue } from "../lib/random.js";
 import { openViewer } from "../lib/viewer.js";
 import { signedUrl } from "../lib/photo-urls.js";
 import { on } from "../lib/events.js";
@@ -29,7 +29,17 @@ const videoAddButton = document.getElementById("video-add-button");
 
 // Same storage keys as v1, so today's picks survive the upgrade.
 const GLIMMER_KEY = "vivvy-daily-glimmer";
-const photoKey = userId => `vivvy-daily-photo-${userId}`;
+// The photo is random on every visit; this remembers the last one shown
+// so a reload never shows the same photo twice in a row.
+const lastPhotoKey = userId => `vivvy-last-photo-${userId}`;
+
+function rememberPhoto(id) {
+  try { localStorage.setItem(lastPhotoKey(user.id), id); } catch { /* private browsing */ }
+}
+
+function lastPhoto() {
+  try { return localStorage.getItem(lastPhotoKey(user.id)); } catch { return null; }
+}
 const videoKey = userId => `vivvy-daily-video-${userId}`;
 
 const glimmers = new ShuffleQueue();
@@ -141,9 +151,10 @@ async function showPhoto(item) {
 
   photo.src = url;
   photos.currentId = item.id;
+  rememberPhoto(item.id);
 }
 
-async function loadPhotos() {
+async function loadPhotos({ preserveCurrent = false } = {}) {
   const run = generation;
   const { data, error } = await db
     .from("photos")
@@ -165,10 +176,18 @@ async function loadPhotos() {
     return;
   }
 
-  const daily = pickDaily(data, { storage: localStorage, storageKey: photoKey(user.id) });
-  photos.setItems(data, { currentId: daily.id });
   nextPhotoButton.hidden = data.length < 2;
-  await showPhoto(daily);
+
+  // After adding or deleting photos, keep the one on screen if it's still there.
+  const current = preserveCurrent ? data.find(item => item.id === photos.currentId) : null;
+  if (current) {
+    photos.setItems(data, { currentId: current.id, keepOrder: true });
+    return;
+  }
+
+  const shown = pickRandom(data, { avoidId: lastPhoto() });
+  photos.setItems(data, { currentId: shown.id });
+  await showPhoto(shown);
 }
 
 nextPhotoButton.addEventListener("click", async () => {
@@ -296,9 +315,9 @@ on("glimmers-changed", () => {
   if (loaded) loadGlimmers({ preserveCurrent: true });
 });
 
-// New photos: today's pick is remembered, so the daily photo stays.
+// Photos added or deleted elsewhere: keep the one on screen if it's still there.
 on("photos-changed", () => {
-  if (loaded) loadPhotos();
+  if (loaded) loadPhotos({ preserveCurrent: true });
 });
 
 // Videos added, removed, or a new one chosen for Home.

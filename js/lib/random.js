@@ -57,6 +57,15 @@ export function pickDaily(items, {
   return selected;
 }
 
+// A random item, never `avoidId` (the one shown last time) when there
+// is any other choice. Null for an empty list.
+export function pickRandom(items, { avoidId = null, random = Math.random } = {}) {
+  if (!items.length) return null;
+  const choices = items.length > 1 ? items.filter(item => item.id !== avoidId) : items;
+  const pool = choices.length ? choices : items;
+  return pool[Math.floor(random() * pool.length)];
+}
+
 // A shuffled "show another" sequence that never repeats until every
 // item has been seen, and can take in new items without starting over.
 export class ShuffleQueue {
