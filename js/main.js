@@ -9,10 +9,12 @@ import { parseRoute, routeHref, DEFAULT_ROUTE } from "./lib/router.js";
 import { toast, clearToast, setBusy, closeAllDialogs } from "./lib/ui.js";
 import { initAddDialog, openAddMenu, resetAddDialog } from "./lib/add-dialog.js";
 import { clearSignedUrls } from "./lib/photo-urls.js";
+import { clearVideoInfo } from "./lib/youtube-info.js";
 import { homeView } from "./views/home.js";
 import { glimmersView } from "./views/glimmers.js";
 import { photosView } from "./views/photos.js";
-import { videosView, albumsView } from "./views/placeholder.js";
+import { videosView } from "./views/videos.js";
+import { albumsView } from "./views/placeholder.js";
 
 window.__vivvyStarted = true;
 
@@ -125,6 +127,7 @@ function clearPrivateContent() {
   Object.values(views).forEach(view => view.reset?.());
   resetAddDialog();
   clearSignedUrls();
+  clearVideoInfo();
 
   appNav.hidden = true;
   appViews.hidden = true;

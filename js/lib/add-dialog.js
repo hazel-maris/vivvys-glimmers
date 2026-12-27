@@ -6,12 +6,17 @@ import { db } from "../supabase.js";
 import { setBusy, toast, openDialog } from "./ui.js";
 import { PHOTO_ACCEPT, uploadPhotos } from "./upload.js";
 import { emit } from "./events.js";
+import { parseYouTubeLink, thumbnailUrl, videoTitle } from "./youtube.js";
+import { fetchVideoInfo } from "./youtube-info.js";
+import { setFeatured } from "./video-data.js";
+import { optionalText } from "./collections.js";
 
 const dialog = document.getElementById("add-dialog");
 const panels = {
   menu: dialog.querySelector('[data-panel="menu"]'),
   glimmer: dialog.querySelector('[data-panel="glimmer"]'),
-  photos: dialog.querySelector('[data-panel="photos"]')
+  photos: dialog.querySelector('[data-panel="photos"]'),
+  video: dialog.querySelector('[data-panel="video"]')
 };
 const glimmerForm = document.getElementById("add-glimmer-form");
 const glimmerInput = document.getElementById("new-glimmer");
@@ -20,6 +25,19 @@ const photoInput = document.getElementById("add-photo-input");
 const photoProgress = document.getElementById("photo-progress");
 const photoDoneButton = document.getElementById("photo-done-button");
 const glimmerBack = glimmerForm.querySelector("[data-back]");
+
+const videoForm = document.getElementById("add-video-form");
+const videoLink = document.getElementById("new-video-link");
+const videoTitleInput = document.getElementById("new-video-title");
+const videoDescription = document.getElementById("new-video-description");
+const videoFeatured = document.getElementById("new-video-featured");
+const videoError = document.getElementById("video-error");
+const videoPreview = document.getElementById("video-preview");
+const videoPreviewImage = document.getElementById("video-preview-image");
+const videoPreviewText = document.getElementById("video-preview-text");
+const videoBack = videoForm.querySelector("[data-back]");
+let previewFor = null;  // the video ID the preview shows
+let previewInfo = null; // what YouTube said about it
 
 let getUser = () => null;
 let uploading = false;
@@ -44,7 +62,19 @@ export function resetAddDialog() {
   photoProgress.textContent = "";
   photoDoneButton.hidden = true;
   glimmerBack.hidden = false;
+  resetVideoForm();
   showPanel("menu");
+}
+
+function resetVideoForm() {
+  videoForm.reset();
+  videoError.textContent = "";
+  videoBack.hidden = false;
+  videoPreview.hidden = true;
+  videoPreviewImage.removeAttribute("src");
+  videoPreviewText.textContent = "";
+  previewFor = null;
+  previewInfo = null;
 }
 
 function setUploading(value) {
@@ -68,6 +98,15 @@ export function openAddGlimmer(opener) {
   showPanel("glimmer");
   openDialog(dialog, { returnFocus: opener });
   glimmerInput.focus();
+}
+
+// Straight to the video form.
+export function openAddVideo(opener) {
+  resetAddDialog();
+  videoBack.hidden = true;
+  showPanel("video");
+  openDialog(dialog, { returnFocus: opener });
+  videoLink.focus();
 }
 
 // Straight to the photo picker. Must be called inside a click
@@ -101,6 +140,11 @@ dialog.querySelectorAll("[data-back]").forEach(button => {
 document.getElementById("choose-glimmer").addEventListener("click", () => {
   showPanel("glimmer");
   glimmerInput.focus();
+});
+
+document.getElementById("choose-video").addEventListener("click", () => {
+  showPanel("video");
+  videoLink.focus();
 });
 
 document.getElementById("choose-photos").addEventListener("click", () => {
@@ -168,4 +212,100 @@ photoInput.addEventListener("change", async () => {
   photoDoneButton.focus();
 
   if (saved) emit("photos-changed", { source: "add", saved: result.saved });
+});
+
+
+// ------------------------------------------------------------
+// A YouTube video
+// ------------------------------------------------------------
+
+function describeInfo(info) {
+  if (info.status === "ok") return info.title || "A YouTube video";
+  if (info.status === "unavailable") {
+    return "YouTube didn't share this video's details. It may be private or removed. You can still save it.";
+  }
+  return "Couldn't get the title right now. You can still save it, or add your own title.";
+}
+
+// Show the thumbnail and title as soon as a usable link is pasted.
+async function updatePreview() {
+  const parsed = parseYouTubeLink(videoLink.value);
+  if (parsed.error) {
+    videoPreview.hidden = true;
+    previewFor = null;
+    previewInfo = null;
+    return;
+  }
+  videoError.textContent = "";
+  if (parsed.id === previewFor) return;
+
+  previewFor = parsed.id;
+  previewInfo = null;
+  videoPreview.hidden = false;
+  videoPreviewImage.hidden = false;
+  videoPreviewImage.onerror = () => { videoPreviewImage.hidden = true; };
+  videoPreviewImage.src = thumbnailUrl(parsed.id);
+  videoPreviewText.textContent = "Finding the video...";
+
+  const info = await fetchVideoInfo(parsed.id);
+  if (previewFor !== parsed.id) return; // the link changed meanwhile
+  previewInfo = info;
+  videoPreviewText.textContent = describeInfo(info);
+}
+
+let previewTimer = null;
+videoLink.addEventListener("input", () => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 300);
+});
+
+videoForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const parsed = parseYouTubeLink(videoLink.value);
+  if (parsed.error) {
+    videoError.textContent = parsed.error;
+    videoLink.focus();
+    return;
+  }
+
+  const save = videoForm.querySelector('button[type="submit"]');
+  setBusy(save, true, "Saving...");
+  videoError.textContent = "";
+
+  const info = previewFor === parsed.id && previewInfo
+    ? previewInfo
+    : await fetchVideoInfo(parsed.id);
+
+  const row = {
+    youtube_id: parsed.id,
+    start_seconds: parsed.start,
+    youtube_title: info.status === "ok" ? info.title : null,
+    channel_name: info.status === "ok" ? info.channel : null,
+    title: optionalText(videoTitleInput.value),
+    description: optionalText(videoDescription.value)
+  };
+
+  const { data, error } = await db.from("videos").insert(row).select("id").single();
+
+  if (error) {
+    setBusy(save, false);
+    console.error("Video save error:", error);
+    videoError.textContent = error.code === "23505"
+      ? "This video is already saved ♡ You'll find it on the Videos page."
+      : "Couldn't save the video. Please try again.";
+    return;
+  }
+
+  let featureFailed = false;
+  if (videoFeatured.checked) {
+    featureFailed = Boolean((await setFeatured(data.id)).error);
+  }
+
+  setBusy(save, false);
+  dialog.close();
+  toast(featureFailed
+    ? "Your video was saved, but couldn't be put on Home. You can do that from the Videos page."
+    : `Your video was saved! ♡ “${videoTitle(row)}”`,
+  { tone: featureFailed ? "error" : "success" });
+  emit("videos-changed", { source: "add" });
 });

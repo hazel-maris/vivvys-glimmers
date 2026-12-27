@@ -54,7 +54,7 @@ try:
     typ("#email", creds["email"]); typ("#password", creds["password"])
     click("#login-form button[type=submit]")
     wait("document.body.classList.contains('signed-in')")
-    check("version shows phase 3", js("return document.querySelector('[data-app-version]').textContent") == "Version 2.0.0-phase-3")
+    check("version shown", js("return document.querySelector('[data-app-version]').textContent").startswith("Version 2.0.0"))
     check("GeoNames credit in footer", "GeoNames" in js("return document.querySelector('.app-footer').textContent"))
     go("photos")
     wait("/No photos yet/.test(document.querySelector('[data-view=photos]').textContent)")

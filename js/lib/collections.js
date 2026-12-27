@@ -95,3 +95,16 @@ export function optionalText(value) {
   const text = String(value ?? "").trim();
   return text ? text : null;
 }
+
+// Videos matching the search (her title, YouTube's title, the channel
+// and her description) and the favorites filter, in order.
+export function filterVideos(videos, { query = "", favoritesOnly = false, order = "newest" } = {}) {
+  return sortByCreated(
+    videos.filter(video =>
+      (!favoritesOnly || video.is_favorite) &&
+      matchesSearch([video.title, video.youtube_title, video.channel_name, video.description]
+        .filter(Boolean).join(" "), query)
+    ),
+    order
+  );
+}

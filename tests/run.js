@@ -16,7 +16,8 @@ import {
   formatTaken, formatPlace, takenSortKey, manualDateFields, dateFormValues, backfillPatch
 } from "../js/lib/memory-dates.js";
 import { nearestPlace, describePlace, distanceKm } from "../js/lib/places.js";
-import { sortByTaken } from "../js/lib/collections.js";
+import { sortByTaken, filterVideos } from "../js/lib/collections.js";
+import { parseYouTubeLink, parseStartTime, watchUrl, thumbnailUrl, formatStart, videoTitle } from "../js/lib/youtube.js";
 
 const log = typeof print === "function" ? print : console.log;
 let passed = 0;
@@ -478,6 +479,99 @@ if (typeof readFile === "function") {
     equal(describePlace(real, 0, -30), null);                               // mid-Atlantic
   });
 }
+
+
+log("youtube.js");
+const ZOO = "jNQXAC9IVRw";
+const linkId = text => parseYouTubeLink(text).id ?? null;
+
+test("standard watch links", () => {
+  equal(linkId(`https://www.youtube.com/watch?v=${ZOO}`), ZOO);
+  equal(linkId(`https://youtube.com/watch?v=${ZOO}&ab_channel=jawed`), ZOO);
+  equal(linkId(`http://www.youtube.com/watch?feature=share&v=${ZOO}`), ZOO);
+  equal(linkId(`https://music.youtube.com/watch?v=${ZOO}&si=abc`), ZOO);
+});
+
+test("phone links: m.youtube.com and youtu.be share links", () => {
+  equal(linkId(`https://m.youtube.com/watch?v=${ZOO}`), ZOO);
+  equal(linkId(`https://youtu.be/${ZOO}`), ZOO);
+  equal(linkId(`https://youtu.be/${ZOO}?si=Xy12AbCdEfGh`), ZOO);
+});
+
+test("Shorts, live, embed and nocookie links", () => {
+  equal(linkId(`https://youtube.com/shorts/${ZOO}?feature=share`), ZOO);
+  equal(linkId(`https://www.youtube.com/live/${ZOO}`), ZOO);
+  equal(linkId(`https://www.youtube.com/embed/${ZOO}`), ZOO);
+  equal(linkId(`https://www.youtube-nocookie.com/embed/${ZOO}?rel=0`), ZOO);
+});
+
+test("links without https, with spaces, or inside share text", () => {
+  equal(linkId(`youtu.be/${ZOO}`), ZOO);
+  equal(linkId(`www.youtube.com/watch?v=${ZOO}`), ZOO);
+  equal(linkId(`   https://youtu.be/${ZOO}  `), ZOO);
+  equal(linkId(`Watch this! https://youtu.be/${ZOO}?si=abc via YouTube`), ZOO);
+  equal(linkId(`(https://youtu.be/${ZOO}).`), ZOO);
+  equal(linkId(ZOO), ZOO);
+});
+
+test("start times are kept", () => {
+  equal(parseYouTubeLink(`https://youtu.be/${ZOO}?t=90`).start, 90);
+  equal(parseYouTubeLink(`https://www.youtube.com/watch?v=${ZOO}&t=1m30s`).start, 90);
+  equal(parseYouTubeLink(`https://www.youtube.com/watch?v=${ZOO}#t=2m`).start, 120);
+  equal(parseYouTubeLink(`https://www.youtube.com/embed/${ZOO}?start=45`).start, 45);
+  equal(parseYouTubeLink(`https://youtu.be/${ZOO}`).start, null);
+  equal(parseYouTubeLink(`https://youtu.be/${ZOO}?t=0`).start, null);
+});
+
+test("parseStartTime formats", () => {
+  equal(parseStartTime("90"), 90);
+  equal(parseStartTime("90s"), 90);
+  equal(parseStartTime("1h2m3s"), 3723);
+  equal(parseStartTime("1:30"), 90);
+  equal(parseStartTime("abc"), null);
+  equal(parseStartTime(""), null);
+  equal(parseStartTime("999999"), null);
+});
+
+test("not-a-video links get friendly, specific messages", () => {
+  truthy(parseYouTubeLink("").error.includes("paste"));
+  truthy(parseYouTubeLink("https://vimeo.com/12345").error.includes("doesn't look like a YouTube link"));
+  truthy(parseYouTubeLink("hello there").error.includes("doesn't look like"));
+  truthy(parseYouTubeLink("https://www.youtube.com/playlist?list=PL123").error.includes("playlist"));
+  truthy(parseYouTubeLink("https://www.youtube.com/@jawed").error.includes("channel"));
+  truthy(parseYouTubeLink("https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A").error.includes("channel"));
+  truthy(parseYouTubeLink("https://www.youtube.com/watch?v=short").error.includes("Couldn't find a video"));
+  truthy(parseYouTubeLink("https://youtube.com.evil.example/watch?v=" + ZOO).error);
+  truthy(parseYouTubeLink("javascript:alert(1)//youtu.be/" + ZOO).error, "only real web links");
+});
+
+test("watch and thumbnail addresses", () => {
+  equal(watchUrl(ZOO), `https://www.youtube.com/watch?v=${ZOO}`);
+  equal(watchUrl(ZOO, 90), `https://www.youtube.com/watch?v=${ZOO}&t=90s`);
+  equal(thumbnailUrl(ZOO), `https://i.ytimg.com/vi/${ZOO}/hqdefault.jpg`);
+});
+
+test("formatStart and titles", () => {
+  equal(formatStart(90), "1:30");
+  equal(formatStart(3725), "1:02:05");
+  equal(formatStart(null), "");
+  equal(videoTitle({ title: "Our song", youtube_title: "Official video" }), "Our song");
+  equal(videoTitle({ title: null, youtube_title: "Official video" }), "Official video");
+  equal(videoTitle({}), "A YouTube video");
+});
+
+test("filterVideos searches every title, channel and description", () => {
+  const list = [
+    { id: "1", created_at: "2026-12-01T00:00:00Z", title: "Our wedding song", youtube_title: "Etta James - At Last", channel_name: "Etta", is_favorite: true },
+    { id: "2", created_at: "2026-12-05T00:00:00Z", title: null, youtube_title: "Me at the zoo", channel_name: "jawed", description: "The very first one", is_favorite: false }
+  ];
+  equal(filterVideos(list, { query: "etta" }).map(v => v.id), ["1"]);
+  equal(filterVideos(list, { query: "wedding" }).map(v => v.id), ["1"]);
+  equal(filterVideos(list, { query: "first" }).map(v => v.id), ["2"]);
+  equal(filterVideos(list, { favoritesOnly: true }).map(v => v.id), ["1"]);
+  equal(filterVideos(list, {}).map(v => v.id), ["2", "1"]);
+  equal(filterVideos(list, { order: "oldest" }).map(v => v.id), ["1", "2"]);
+});
 
 
 log(`\n${passed} passed, ${failed} failed`);

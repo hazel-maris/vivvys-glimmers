@@ -1,5 +1,5 @@
 // ============================================================
-// HOME — today's glimmer and today's memory
+// HOME — today's glimmer, today's memory and a video to relive
 // ============================================================
 
 import { db } from "../supabase.js";
@@ -7,6 +7,10 @@ import { pickDaily, ShuffleQueue } from "../lib/random.js";
 import { openViewer } from "../lib/viewer.js";
 import { signedUrl } from "../lib/photo-urls.js";
 import { on } from "../lib/events.js";
+import { openAddVideo } from "../lib/add-dialog.js";
+import { watchUrl, thumbnailUrl, videoTitle } from "../lib/youtube.js";
+import { fetchVideoInfo } from "../lib/youtube-info.js";
+import { VIDEO_COLUMNS } from "../lib/video-data.js";
 
 const glimmerText = document.getElementById("daily-glimmer");
 const glimmerHeading = document.getElementById("glimmer-heading");
@@ -17,9 +21,16 @@ const photo = document.getElementById("daily-photo");
 const photoMessage = document.getElementById("photo-message");
 const nextPhotoButton = document.getElementById("next-photo-button");
 
+const videoLink = document.getElementById("featured-video-link");
+const videoImage = document.getElementById("featured-video-image");
+const videoTitleText = document.getElementById("featured-video-title");
+const videoMessage = document.getElementById("video-message");
+const videoAddButton = document.getElementById("video-add-button");
+
 // Same storage keys as v1, so today's picks survive the upgrade.
 const GLIMMER_KEY = "vivvy-daily-glimmer";
 const photoKey = userId => `vivvy-daily-photo-${userId}`;
+const videoKey = userId => `vivvy-daily-video-${userId}`;
 
 const glimmers = new ShuffleQueue();
 const photos = new ShuffleQueue();
@@ -180,6 +191,67 @@ photoButton.addEventListener("click", () => {
 
 
 // ------------------------------------------------------------
+// A Moment to Relive: the video she chose for Home, or one a day.
+// It's a link to YouTube: nothing plays here.
+// ------------------------------------------------------------
+
+function hideVideo(message) {
+  videoLink.hidden = true;
+  videoLink.removeAttribute("href");
+  videoImage.onerror = null;
+  videoImage.removeAttribute("src");
+  videoTitleText.textContent = "";
+  videoMessage.textContent = message;
+}
+
+async function loadVideo() {
+  const run = generation;
+  const { data, error } = await db.from("videos").select(VIDEO_COLUMNS).order("id");
+  if (run !== generation) return;
+
+  // If the "Add a video" button has focus, it's about to disappear:
+  // move focus to the new video instead of losing it.
+  const addHadFocus = document.activeElement === videoAddButton;
+  videoAddButton.hidden = true;
+  if (error) {
+    console.error("Video load error:", error);
+    hideVideo("Couldn't load your videos.");
+    return;
+  }
+  if (!data?.length) {
+    hideVideo("Save a YouTube video you love, and it will appear here ♡");
+    videoAddButton.hidden = false;
+    if (addHadFocus) videoAddButton.focus();
+    return;
+  }
+
+  const video = data.find(item => item.is_featured) ||
+    pickDaily(data, { storage: localStorage, storageKey: videoKey(user.id) });
+  const title = videoTitle(video);
+
+  videoMessage.textContent = "";
+  videoLink.href = watchUrl(video.youtube_id, video.start_seconds);
+  videoLink.setAttribute("aria-label", `${title}. Watch on YouTube (opens YouTube)`);
+  videoTitleText.textContent = title;
+  videoImage.hidden = false;
+  videoImage.onerror = () => { videoImage.hidden = true; };
+  videoImage.src = thumbnailUrl(video.youtube_id);
+  videoLink.hidden = false;
+  if (addHadFocus) videoLink.focus();
+
+  const info = await fetchVideoInfo(video.youtube_id);
+  if (run !== generation) return;
+  if (info.status === "unavailable") {
+    videoMessage.textContent = video.is_featured
+      ? "This video may not be on YouTube anymore, or it may be private. You can choose another on the Videos page."
+      : "This video may not be on YouTube anymore, or it may be private.";
+  }
+}
+
+videoAddButton.addEventListener("click", () => openAddVideo(videoAddButton));
+
+
+// ------------------------------------------------------------
 // View interface
 // ------------------------------------------------------------
 
@@ -192,7 +264,8 @@ export const homeView = {
     loaded = true;
     glimmerText.textContent = "Loading your glimmer...";
     photoMessage.textContent = "Loading your memory...";
-    await Promise.all([loadGlimmers(), loadPhotos()]);
+    videoMessage.textContent = "Loading...";
+    await Promise.all([loadGlimmers(), loadPhotos(), loadVideo()]);
   },
 
   // Sign-out: remove every private thing from the page.
@@ -211,6 +284,8 @@ export const homeView = {
     hidePhoto("");
     nextPhotoButton.hidden = true;
     nextPhotoButton.disabled = false;
+    hideVideo("");
+    videoAddButton.hidden = true;
   }
 };
 
@@ -224,4 +299,9 @@ on("glimmers-changed", () => {
 // New photos: today's pick is remembered, so the daily photo stays.
 on("photos-changed", () => {
   if (loaded) loadPhotos();
+});
+
+// Videos added, removed, or a new one chosen for Home.
+on("videos-changed", () => {
+  if (loaded) loadVideo();
 });

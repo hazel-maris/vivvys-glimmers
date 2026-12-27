@@ -171,6 +171,39 @@ else:
     code, rows = req("GET", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}&select=place_name", token=A_tok)
     check("A's dates/places survived B's attempts", rows == [{"place_name": f"{TAG} town"}], rows)
 
+print("\nSaved YouTube videos (videos)")
+videos_ok = req("GET", "/rest/v1/videos?select=id&limit=0", token=A_tok)[0] == 200
+if not videos_ok:
+    print("  (skipped: videos table not present yet)")
+else:
+    code, rows = req("POST", "/rest/v1/videos", {"youtube_id": "jNQXAC9IVRw", "title": f"{TAG} A's video", "is_featured": True}, A_tok)
+    check("A saves a video", code == 201 and rows[0]["user_id"] == A, (code, rows))
+    a_video = rows[0]["id"] if code == 201 else None
+    code, rows = req("GET", f"/rest/v1/videos?id=eq.{a_video}&select=id", token=B_tok)
+    check("B can't see A's video", code == 200 and rows == [], (code, rows))
+    code, rows = req("GET", "/rest/v1/videos?select=user_id", token=B_tok)
+    check("B's video list holds only B's", code == 200 and all(r["user_id"] == B for r in rows), rows)
+    code, rows = req("PATCH", f"/rest/v1/videos?id=eq.{a_video}", {"title": f"{TAG} changed by B", "is_featured": False}, B_tok)
+    check("B can't change A's video", code == 200 and rows == [], (code, rows))
+    code, rows = req("DELETE", f"/rest/v1/videos?id=eq.{a_video}", token=B_tok)
+    check("B can't remove A's video", code == 200 and rows == [], (code, rows))
+    code, rows = req("POST", "/rest/v1/videos", {"youtube_id": "dQw4w9WgXcQ", "user_id": A}, B_tok)
+    check("B can't save a video into A's account", code in (401, 403) or (isinstance(rows, dict) and rows.get("code") == "42501"), (code, rows))
+    code, rows = req("PATCH", f"/rest/v1/videos?id=eq.{a_video}", {"user_id": B}, A_tok)
+    check("owner can't be changed", code in (401, 403) or (isinstance(rows, dict) and rows.get("code") == "42501"), (code, rows))
+    code, rows = req("PATCH", f"/rest/v1/videos?id=eq.{a_video}", {"youtube_id": "dQw4w9WgXcQ"}, A_tok)
+    check("a saved link can't be swapped for another", code in (401, 403) or (isinstance(rows, dict) and rows.get("code") == "42501"), (code, rows))
+    code, rows = req("POST", "/rest/v1/videos", {"youtube_id": "jNQXAC9IVRw", "is_featured": True}, B_tok)
+    check("B can save the same video and feature it in B's own account", code == 201, (code, rows))
+    code, rows = req("POST", "/rest/v1/videos", {"youtube_id": "javascript:x"}, A_tok)
+    check("anything but a YouTube ID refused", code == 400 and isinstance(rows, dict) and rows.get("code") == "23514", (code, rows))
+    code, body = req("GET", "/rest/v1/videos?select=id&limit=1")
+    check("visitors can't read videos", code in (401, 403) or (isinstance(body, dict) and body.get("code") == "42501"), (code, body))
+    code, body = req("POST", "/rest/v1/videos", {"youtube_id": "dQw4w9WgXcQ"})
+    check("visitors can't save videos", code in (401, 403) or (isinstance(body, dict) and body.get("code") == "42501"), (code, body))
+    code, rows = req("GET", f"/rest/v1/videos?id=eq.{a_video}&select=title,is_featured", token=A_tok)
+    check("A's video survived B's attempts", rows == [{"title": f"{TAG} A's video", "is_featured": True}], rows)
+
 print("\nSigned-out visitors get nothing")
 code, body = req("GET", "/rest/v1/glimmers?select=id&limit=1")
 check("visitor can't read glimmers", code in (401, 403) or (isinstance(body, dict) and body.get("code") == "42501"), (code, body))
@@ -219,8 +252,13 @@ for tok in (A_tok, B_tok):
     uid = A if tok == A_tok else B
     req("DELETE", f"/rest/v1/photos?user_id=eq.{uid}", token=tok)
     req("DELETE", f"/rest/v1/glimmers?user_id=eq.{uid}", token=tok)
+    if videos_ok:
+        req("DELETE", f"/rest/v1/videos?user_id=eq.{uid}", token=tok)
 
 for tok, uid, who in ((A_tok, A, "A"), (B_tok, B, "B")):
+    if videos_ok:
+        v = req("GET", "/rest/v1/videos?select=id", token=tok)[1]
+        check(f"test account {who} has no videos left", v == [], v)
     if meta_ok:
         m = req("GET", "/rest/v1/photo_metadata?select=photo_id", token=tok)[1]
         check(f"test account {who} has no photo dates/places left", m == [], m)

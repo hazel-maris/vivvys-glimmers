@@ -2,6 +2,7 @@
 // APP EVENTS — lets pages tell each other that data changed.
 //   "glimmers-changed"  { source }
 //   "photos-changed"    { source }
+//   "videos-changed"    { source }
 // ============================================================
 
 const bus = new EventTarget();

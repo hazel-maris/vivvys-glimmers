@@ -38,6 +38,10 @@ paths = [p["storage_path"] for p in rest("GET", "/rest/v1/photos?select=storage_
 if paths: rest("DELETE", "/storage/v1/object/vivvy-photos", {"prefixes": paths}, token=tok)
 rest("DELETE", f"/rest/v1/photos?user_id=eq.{uid}", token=tok)
 rest("DELETE", f"/rest/v1/glimmers?user_id=eq.{uid}", token=tok)
+try:
+    rest("DELETE", f"/rest/v1/videos?user_id=eq.{uid}", token=tok)
+except urllib.error.HTTPError:
+    pass  # no videos table yet (before migration M3)
 print(f"test account reset ({len(paths)} test photos removed)")
 sid = call("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "safari"}}})["sessionId"]
 S = f"/session/{sid}"
@@ -159,7 +163,7 @@ try:
               and js("return document.querySelector('a[aria-current=page]').dataset.route") == route
               and js("return document.title") == f"{title} · Vivvy's Glimmers"
               and js("return document.activeElement.classList.contains('view-heading')")
-              and (route in ("glimmers", "photos") or "Coming soon" in js(f"return document.querySelector('[data-view={route}]').textContent")))
+              and (route in ("glimmers", "photos", "videos") or "Coming soon" in js(f"return document.querySelector('[data-view={route}]').textContent")))
         check(f"{title} page opens (current, title, focus, content)", ok)
     check("other pages can scroll on desktop", js("return getComputedStyle(document.body).overflow") != "hidden")
     shot("07-albums-desktop")
