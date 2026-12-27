@@ -7,7 +7,9 @@
 // ============================================================
 
 import { openDialog } from "./ui.js";
-import { optionalText } from "./collections.js";
+import { optionalText, formatDay } from "./collections.js";
+import { formatTaken, formatPlace } from "./memory-dates.js";
+import { createWhenWhereFields } from "./when-where.js";
 
 const viewer = document.getElementById("photo-viewer");
 const stage = viewer.querySelector(".photo-viewer-stage");
@@ -30,6 +32,11 @@ const descriptionInput = document.getElementById("viewer-description-input");
 const formError = document.getElementById("viewer-details-error");
 const cancelButton = document.getElementById("viewer-details-cancel");
 const viewerStatus = document.getElementById("viewer-status");
+const whenText = document.getElementById("viewer-when");
+const whereText = document.getElementById("viewer-where");
+const addedText = document.getElementById("viewer-added");
+const whenWhere = createWhenWhereFields({ mode: "single" });
+document.getElementById("viewer-when-where").append(whenWhere.el);
 
 let gallery = null;  // { items, index, resolveUrl, onFavorite, onSaveDetails, returnFocusFor }
 let showToken = 0;
@@ -174,12 +181,25 @@ function renderInfo() {
   titleText.hidden = !item.title;
   descriptionText.textContent = item.description || "";
   descriptionText.hidden = !item.description;
-  caption.hidden = !item.title && !item.description;
+
+  // When / where, always saying where the information came from.
+  const meta = item.meta;
+  const when = formatTaken(meta);
+  whenText.textContent = when
+    ? `Taken ${when}${meta.date_source === "exif" ? " · from the photo" : " · added by you"}`
+    : "Date taken: not known";
+  const where = formatPlace(meta);
+  whereText.textContent = where
+    ? `${where}${meta.place_source === "gps" ? " · from the photo" : " · added by you"}`
+    : "Place: not known";
+  const added = formatDay(item.created_at);
+  addedText.textContent = added ? `Added to Vivvy's Glimmers on ${added}` : "";
+  caption.hidden = false;
 
   favoriteButton.setAttribute("aria-pressed", String(Boolean(item.is_favorite)));
   favoriteButton.querySelector("span").textContent =
     item.is_favorite ? "Favorite" : "Add to favorites";
-  editButton.textContent = item.title || item.description ? "Edit details" : "Add details";
+  editButton.textContent = "Edit details";
 }
 
 export function step(delta) {
@@ -237,8 +257,7 @@ function closeForm() {
   form.hidden = true;
   formError.textContent = "";
   actions.hidden = false;
-  if (gallery) caption.hidden = !gallery.items[gallery.index].title &&
-    !gallery.items[gallery.index].description;
+  caption.hidden = false;
 }
 
 editButton.addEventListener("click", () => {
@@ -246,6 +265,7 @@ editButton.addEventListener("click", () => {
   const item = gallery.items[gallery.index];
   titleInput.value = item.title || "";
   descriptionInput.value = item.description || "";
+  whenWhere.set(item.meta);
   formError.textContent = "";
   actions.hidden = true;
   caption.hidden = true;
@@ -266,9 +286,17 @@ form.addEventListener("submit", async event => {
   save.disabled = true;
   formError.textContent = "";
 
+  const whenWhereResult = whenWhere.read();
+  if (whenWhereResult.error) {
+    save.disabled = false;
+    formError.textContent = whenWhereResult.error;
+    return;
+  }
+
   const ok = await gallery.onSaveDetails(item, {
     title: optionalText(titleInput.value),
-    description: optionalText(descriptionInput.value)
+    description: optionalText(descriptionInput.value),
+    meta: whenWhereResult.fields
   });
 
   save.disabled = false;

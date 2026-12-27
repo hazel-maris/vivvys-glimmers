@@ -3,7 +3,7 @@
 // ============================================================
 
 // Shown in the page footer. Bump this with every release.
-export const APP_VERSION = "2.0.0-phase-2";
+export const APP_VERSION = "2.0.0-phase-3";
 
 export const SUPABASE_URL = "https://pmzfiubwcvxjkzbxbcsn.supabase.co";
 

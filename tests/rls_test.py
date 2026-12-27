@@ -141,6 +141,36 @@ check("B can't move A's file", code in (400, 403, 404), (code, body))
 code, body = req("DELETE", "/storage/v1/object/vivvy-photos", {"prefixes": [a_path]}, B_tok, prefer=None)
 check("B's delete of A's file removes nothing", code == 200 and body == [], (code, body))
 
+print("\nPhoto dates and places (photo_metadata)")
+meta_ok = req("GET", "/rest/v1/photo_metadata?select=photo_id&limit=0", token=A_tok)[0] == 200
+if not meta_ok:
+    print("  (skipped: photo_metadata table not present yet)")
+else:
+    code, rows = req("POST", "/rest/v1/photo_metadata", {
+        "photo_id": a_photo, "taken_local": "2019-07-04T15:30:12", "date_precision": "exact", "date_source": "exif",
+        "latitude": 53.991, "longitude": -1.537, "place_name": f"{TAG} town", "place_source": "gps", "exif_status": "found"}, A_tok)
+    check("A adds dates/places to own photo", code == 201 and rows[0]["user_id"] == A, (code, rows))
+    code, rows = req("GET", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}&select=photo_id", token=B_tok)
+    check("B can't read A's photo dates/places", code == 200 and rows == [], (code, rows))
+    code, rows = req("GET", f"/rest/v1/photos?id=eq.{a_photo}&select=id,photo_metadata(latitude)", token=B_tok)
+    check("B can't see them through the photo list either", code == 200 and rows == [], (code, rows))
+    code, rows = req("PATCH", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}", {"place_name": f"{TAG} changed by B", "place_source": "manual"}, B_tok)
+    check("B can't change A's photo dates/places", code == 200 and rows == [], (code, rows))
+    code, rows = req("POST", "/rest/v1/photo_metadata", {"photo_id": a_photo, "date_source": "manual"}, B_tok)
+    check("B can't attach dates/places to A's photo", code in (401, 403, 409) or (isinstance(rows, dict) and rows.get("code") in ("42501", "23503", "23505")), (code, rows))
+    code, rows = req("POST", "/rest/v1/photo_metadata", {"photo_id": a_photo, "user_id": A, "date_source": "manual"}, B_tok)
+    check("B can't add them pretending to be A", code in (401, 403, 409) or (isinstance(rows, dict) and rows.get("code") in ("42501", "23505")), (code, rows))
+    code, rows = req("PATCH", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}", {"user_id": B}, A_tok)
+    check("owner column is locked", code in (401, 403) or (isinstance(rows, dict) and rows.get("code") == "42501"), (code, rows))
+    code, rows = req("DELETE", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}", token=A_tok)
+    check("nobody can delete them directly (only with the photo)", code in (401, 403) or (isinstance(rows, dict) and rows.get("code") == "42501"), (code, rows))
+    code, rows = req("PATCH", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}", {"latitude": 91}, A_tok)
+    check("impossible coordinates refused", code == 400 and isinstance(rows, dict) and rows.get("code") == "23514", (code, rows))
+    code, body = req("GET", "/rest/v1/photo_metadata?select=photo_id&limit=1")
+    check("visitors can't read photo dates/places", code in (401, 403) or (isinstance(body, dict) and body.get("code") == "42501"), (code, body))
+    code, rows = req("GET", f"/rest/v1/photo_metadata?photo_id=eq.{a_photo}&select=place_name", token=A_tok)
+    check("A's dates/places survived B's attempts", rows == [{"place_name": f"{TAG} town"}], rows)
+
 print("\nSigned-out visitors get nothing")
 code, body = req("GET", "/rest/v1/glimmers?select=id&limit=1")
 check("visitor can't read glimmers", code in (401, 403) or (isinstance(body, dict) and body.get("code") == "42501"), (code, body))
@@ -191,6 +221,9 @@ for tok in (A_tok, B_tok):
     req("DELETE", f"/rest/v1/glimmers?user_id=eq.{uid}", token=tok)
 
 for tok, uid, who in ((A_tok, A, "A"), (B_tok, B, "B")):
+    if meta_ok:
+        m = req("GET", "/rest/v1/photo_metadata?select=photo_id", token=tok)[1]
+        check(f"test account {who} has no photo dates/places left", m == [], m)
     g = req("GET", "/rest/v1/glimmers?select=id", token=tok)[1]
     p = req("GET", "/rest/v1/photos?select=id", token=tok)[1]
     f = req("POST", "/storage/v1/object/list/vivvy-photos", {"prefix": f"{uid}/", "limit": 1000}, tok, prefer=None)[1]

@@ -3,6 +3,8 @@
 // Pure functions with no DOM access, so they can be unit tested.
 // ============================================================
 
+import { takenSortKey } from "./memory-dates.js";
+
 // Lowercase and strip accents, so "cafe" finds "Café".
 export function normalizeText(text) {
   return String(text ?? "")
@@ -41,12 +43,32 @@ export function filterGlimmers(glimmers, { query = "", favoritesOnly = false, or
   );
 }
 
+// order "taken-newest" | "taken-oldest": by the date a photo was taken.
+// Photos with no known date always go last (newest added first), so
+// an upload date is never mistaken for a taken date.
+export function sortByTaken(photos, order = "taken-newest") {
+  const direction = order === "taken-oldest" ? 1 : -1;
+  const known = [];
+  const unknown = [];
+  for (const photo of photos) {
+    const key = takenSortKey(photo.meta);
+    (key ? known : unknown).push({ photo, key });
+  }
+  known.sort((a, b) =>
+    a.key < b.key ? -direction : a.key > b.key ? direction
+      : (Date.parse(b.photo.created_at) - Date.parse(a.photo.created_at)) ||
+        String(a.photo.id).localeCompare(String(b.photo.id)));
+  return [
+    ...known.map(entry => entry.photo),
+    ...sortByCreated(unknown.map(entry => entry.photo), "newest")
+  ];
+}
+
 // Photos for the gallery, in order, optionally favorites only.
+// order: "newest" | "oldest" (added) | "taken-newest" | "taken-oldest"
 export function filterPhotos(photos, { favoritesOnly = false, order = "newest" } = {}) {
-  return sortByCreated(
-    photos.filter(photo => !favoritesOnly || photo.is_favorite),
-    order
-  );
+  const chosen = photos.filter(photo => !favoritesOnly || photo.is_favorite);
+  return order.startsWith("taken-") ? sortByTaken(chosen, order) : sortByCreated(chosen, order);
 }
 
 // How many items to show after pressing "Show more" `pages` times.

@@ -11,6 +11,12 @@ import {
   normalizeText, matchesSearch, sortByCreated, filterGlimmers, filterPhotos,
   visibleCount, formatDay, plural, optionalText
 } from "../js/lib/collections.js";
+import {
+  parseExifDateTime, parseOffsetMinutes, parseGpsCoordinate, normalizeExif,
+  formatTaken, formatPlace, takenSortKey, manualDateFields, dateFormValues, backfillPatch
+} from "../js/lib/memory-dates.js";
+import { nearestPlace, describePlace, distanceKm } from "../js/lib/places.js";
+import { sortByTaken } from "../js/lib/collections.js";
 
 const log = typeof print === "function" ? print : console.log;
 let passed = 0;
@@ -256,6 +262,222 @@ test("optionalText trims and turns blanks into null", () => {
   equal(optionalText("   "), null);
   equal(optionalText(undefined), null);
 });
+
+
+log("memory-dates.js");
+const NOW = new Date(Date.UTC(2026, 11, 27, 12, 0, 0));
+
+test("EXIF dates are kept exactly as the camera wrote them", () => {
+  equal(parseExifDateTime("2019:07:04 15:30:12", NOW), "2019-07-04T15:30:12");
+  equal(parseExifDateTime("2019-07-04T15:30", NOW), "2019-07-04T15:30:00");
+});
+
+test("blank, impossible and future camera dates are rejected", () => {
+  equal(parseExifDateTime("0000:00:00 00:00:00", NOW), null);
+  equal(parseExifDateTime("2019:02:30 10:00:00", NOW), null);
+  equal(parseExifDateTime("2019:13:01 10:00:00", NOW), null);
+  equal(parseExifDateTime("2030:01:01 10:00:00", NOW), null);
+  equal(parseExifDateTime("", NOW), null);
+  equal(parseExifDateTime(new Date(), NOW), null);
+});
+
+test("a date one day ahead is allowed (time zones), three days is not", () => {
+  equal(parseExifDateTime("2026:12:28 10:00:00", NOW), "2026-12-28T10:00:00");
+  equal(parseExifDateTime("2026:12:30 12:00:01", NOW), null);
+});
+
+test("time zone offsets", () => {
+  equal(parseOffsetMinutes("+01:00"), 60);
+  equal(parseOffsetMinutes("-05:30"), -330);
+  equal(parseOffsetMinutes("Z"), 0);
+  equal(parseOffsetMinutes("+15:00"), null);
+  equal(parseOffsetMinutes("nonsense"), null);
+  equal(parseOffsetMinutes(undefined), null);
+});
+
+test("GPS degrees/minutes/seconds with N/S/E/W", () => {
+  equal(parseGpsCoordinate([53, 59, 27.6], "N", 90), 53.991);
+  equal(parseGpsCoordinate([1, 32, 13.2], "W", 180), -1.537);
+  equal(parseGpsCoordinate(33.8688, "S", 90), -33.8688);
+  equal(parseGpsCoordinate([91, 0, 0], "N", 90), null);
+  equal(parseGpsCoordinate(["x"], "N", 90), null);
+  equal(parseGpsCoordinate(undefined, "N", 90), null);
+});
+
+test("normalizeExif uses the capture date, never the edit date", () => {
+  const out = normalizeExif({ ModifyDate: "2024:01:01 09:00:00" }, NOW);
+  equal(out.taken_local, null);
+});
+
+test("normalizeExif prefers DateTimeOriginal, then CreateDate", () => {
+  equal(normalizeExif({ DateTimeOriginal: "2019:07:04 15:30:12", CreateDate: "2020:01:01 00:00:00", OffsetTimeOriginal: "+01:00" }, NOW),
+    { taken_local: "2019-07-04T15:30:12", taken_offset_minutes: 60, latitude: null, longitude: null });
+  equal(normalizeExif({ CreateDate: "2020:01:01 08:00:00", OffsetTimeDigitized: "-05:00" }, NOW).taken_offset_minutes, -300);
+});
+
+test("normalizeExif ignores the 0,0 'no GPS fix' placeholder", () => {
+  const out = normalizeExif({ GPSLatitude: [0, 0, 0], GPSLatitudeRef: "N", GPSLongitude: [0, 0, 0], GPSLongitudeRef: "E" }, NOW);
+  equal([out.latitude, out.longitude], [null, null]);
+});
+
+test("normalizeExif with nothing gives all nulls (screenshots, collages)", () => {
+  equal(normalizeExif(undefined, NOW), { taken_local: null, taken_offset_minutes: null, latitude: null, longitude: null });
+});
+
+test("formatTaken shows camera time unchanged, at each precision", () => {
+  equal(formatTaken({ taken_local: "2019-07-04T15:30:12", date_precision: "exact", taken_offset_minutes: 60 }, "en-GB"),
+    "4 July 2019, 15:30 (UTC+01:00)");
+  equal(formatTaken({ taken_local: "2019-07-04T23:30:00", date_precision: "exact", taken_offset_minutes: null }, "en-US"),
+    "July 4, 2019, 11:30 PM");
+  equal(formatTaken({ taken_local: "1985-07-01T00:00:00", date_precision: "month" }, "en-GB"), "July 1985");
+  equal(formatTaken({ taken_local: "1985-01-01T00:00:00", date_precision: "year" }, "en-GB"), "1985");
+  equal(formatTaken({ taken_local: "1990-03-09 00:00:00", date_precision: "day" }, "en-GB"), "9 March 1990");
+  equal(formatTaken(null), null);
+  equal(formatTaken({ taken_local: null }), null);
+});
+
+test("formatPlace says 'Near' for GPS places and drops repeats", () => {
+  equal(formatPlace({ place_name: "Harrogate", region: "England", country: "United Kingdom", place_source: "gps" }),
+    "Near Harrogate, England, United Kingdom");
+  equal(formatPlace({ place_name: "Paris", region: "Paris", country: "France", place_source: "gps" }), "Near Paris, France");
+  equal(formatPlace({ place_name: "Grandma's garden", place_source: "manual" }), "Grandma's garden");
+  equal(formatPlace({ place_source: "manual" }), null);
+});
+
+test("manual dates at day, month and year precision", () => {
+  equal(manualDateFields({ kind: "day", day: "1990-03-09" }, NOW).fields,
+    { taken_local: "1990-03-09T00:00:00", date_precision: "day", taken_offset_minutes: null, date_source: "manual" });
+  equal(manualDateFields({ kind: "month", month: "7", year: "1985" }, NOW).fields.taken_local, "1985-07-01T00:00:00");
+  equal(manualDateFields({ kind: "year", year: " 1972 " }, NOW).fields.date_precision, "year");
+  equal(manualDateFields({ kind: "unknown" }, NOW).fields,
+    { taken_local: null, date_precision: null, taken_offset_minutes: null, date_source: "manual" });
+});
+
+test("manual dates refuse the future and nonsense, in plain words", () => {
+  truthy(manualDateFields({ kind: "year", year: "2031" }, NOW).error.includes("between 1826 and 2026"));
+  truthy(manualDateFields({ kind: "year", year: "abc" }, NOW).error);
+  truthy(manualDateFields({ kind: "day", day: "2027-01-05" }, NOW).error.includes("hasn't happened"));
+  truthy(manualDateFields({ kind: "month", month: "", year: "1990" }, NOW).error.includes("month"));
+  truthy(manualDateFields({ kind: "day", day: "" }, NOW).error.includes("day"));
+});
+
+test("dateFormValues round-trips saved dates into the form", () => {
+  equal(dateFormValues({ taken_local: "1985-07-01T00:00:00", date_precision: "month" }),
+    { kind: "month", day: "1985-07-01", month: "7", year: "1985" });
+  equal(dateFormValues(null).kind, "unknown");
+});
+
+test("takenSortKey is null when unknown", () => {
+  equal(takenSortKey({ taken_local: "2019-07-04T15:30:12" }), "2019-07-04T15:30");
+  equal(takenSortKey(null), null);
+});
+
+
+log("backfill rules");
+const exifFound = { taken_local: "2019-07-04T15:30:12", taken_offset_minutes: 60, latitude: 53.991, longitude: -1.537 };
+const harrogate = { place_name: "Harrogate", region: "England", country: "United Kingdom" };
+
+test("fills a brand-new record from the photo", () => {
+  equal(backfillPatch(null, exifFound, harrogate, "found"), {
+    exif_status: "found", taken_local: "2019-07-04T15:30:12", date_precision: "exact",
+    taken_offset_minutes: 60, date_source: "exif", latitude: 53.991, longitude: -1.537,
+    place_name: "Harrogate", region: "England", country: "United Kingdom", place_source: "gps"
+  });
+});
+
+test("never overwrites a date someone typed", () => {
+  const patch = backfillPatch({ taken_local: "1985-07-01T00:00:00", date_source: "manual", date_precision: "month" }, exifFound, harrogate, "found");
+  truthy(!("taken_local" in patch));
+});
+
+test("never refills a date someone cleared", () => {
+  const patch = backfillPatch({ taken_local: null, date_source: "manual" }, exifFound, null, "found");
+  truthy(!("taken_local" in patch));
+});
+
+test("never overwrites or refills a place someone typed or cleared", () => {
+  truthy(!("place_name" in backfillPatch({ place_name: "Home", place_source: "manual" }, exifFound, harrogate, "found")));
+  truthy(!("latitude" in backfillPatch({ place_source: "manual", latitude: null }, exifFound, harrogate, "found")));
+});
+
+test("keeps an existing camera date instead of replacing it", () => {
+  const patch = backfillPatch({ taken_local: "2001-01-01T00:00:00", date_source: "exif", date_precision: "exact" }, exifFound, null, "found");
+  truthy(!("taken_local" in patch));
+});
+
+test("coordinates without a nearby town are kept, with no made-up place", () => {
+  const patch = backfillPatch(null, { ...exifFound, taken_local: null }, null, "found");
+  equal([patch.latitude, patch.place_name, patch.place_source], [53.991, undefined, undefined]);
+});
+
+test("adds a town later for coordinates saved earlier", () => {
+  const patch = backfillPatch({ latitude: 53.991, longitude: -1.537, place_source: null }, { taken_local: null, latitude: null }, harrogate, "found");
+  equal([patch.place_name, patch.place_source], ["Harrogate", "gps"]);
+});
+
+test("a photo with nothing inside only records that it was checked", () => {
+  equal(backfillPatch(null, { taken_local: null, latitude: null }, null, "none"), { exif_status: "none" });
+});
+
+test("sortByTaken puts undated photos last, never by upload date", () => {
+  const list = [
+    { id: "a", created_at: "2026-12-01T00:00:00Z", meta: null },
+    { id: "b", created_at: "2026-10-01T00:00:00Z", meta: { taken_local: "1990-05-01T00:00:00" } },
+    { id: "c", created_at: "2026-11-01T00:00:00Z", meta: { taken_local: "2019-07-04T15:30:12" } },
+    { id: "d", created_at: "2026-12-20T00:00:00Z", meta: { taken_local: null, date_source: "manual" } }
+  ];
+  equal(sortByTaken(list, "taken-newest").map(p => p.id), ["c", "b", "d", "a"]);
+  equal(sortByTaken(list, "taken-oldest").map(p => p.id), ["b", "c", "d", "a"]);
+});
+
+
+log("places.js");
+const tiny = {
+  countries: ["United Kingdom", "France", "Fiji"],
+  regions: ["England", "Île-de-France"],
+  places: [
+    ["Harrogate", 0, 0, 53991, -1537],
+    ["Leeds", 0, 0, 53797, -1548],
+    ["Paris", 1, 1, 48853, 2349],
+    ["Labasa", -1, 2, -16417, 179383]
+  ]
+};
+
+test("distanceKm London to Paris is about 344 km", () => {
+  const km = distanceKm(51.5074, -0.1278, 48.8566, 2.3522);
+  truthy(km > 340 && km < 348, km);
+});
+
+test("nearest town", () => {
+  equal(nearestPlace(tiny, 53.99, -1.54).town, "Harrogate");
+  equal(nearestPlace(tiny, 53.80, -1.55).town, "Leeds");
+});
+
+test("nearest town works across the date line", () => {
+  equal(nearestPlace(tiny, -16.4, -179.9).town, "Labasa");
+});
+
+test("describePlace: town when close, region/country further out, nothing when remote", () => {
+  equal(describePlace(tiny, 53.99, -1.54), { place_name: "Harrogate", region: "England", country: "United Kingdom" });
+  equal(describePlace(tiny, 54.6, -1.54), { place_name: null, region: "England", country: "United Kingdom" });
+  equal(describePlace(tiny, 40.0, -30.0), null);
+});
+
+test("describePlace with bad input or no data", () => {
+  equal(describePlace(tiny, NaN, 1), null);
+  equal(describePlace(null, 1, 1), null);
+});
+
+if (typeof readFile === "function") {
+  const real = JSON.parse(readFile("data/places.json"));
+  test("real town list: spot checks", () => {
+    equal(describePlace(real, 53.9921, -1.5418).place_name, "Harrogate");
+    equal(describePlace(real, 48.8584, 2.2945).country, "France");           // Eiffel Tower
+    equal(describePlace(real, 21.3069, -157.8583).place_name, "Honolulu");   // downtown
+    equal(describePlace(real, 21.2810, -157.8374).place_name, "Waikīkī");    // the beach
+    equal(describePlace(real, 0, -30), null);                               // mid-Atlantic
+  });
+}
 
 
 log(`\n${passed} passed, ${failed} failed`);

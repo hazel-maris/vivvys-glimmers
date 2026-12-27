@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f3f8">
   <title>Vivvy's Glimmers</title>
-  <link rel="stylesheet" href="style.css?v=2.0.0-phase-2">
+  <link rel="stylesheet" href="style.css?v=2.0.0-phase-3">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" defer></script>
-  <script type="module" src="js/main.js?v=2.0.0-phase-2"></script>
+  <script type="module" src="js/main.js?v=2.0.0-phase-3"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -111,7 +111,9 @@
 
     <footer id="app-footer" class="app-footer">
       <button id="sign-out-button" class="sign-out" type="button" hidden>Sign Out</button>
-      <p class="app-version" data-app-version>Version</p>
+      <p class="app-version"><span data-app-version>Version</span>
+        · <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">Place names from GeoNames</a>
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)</p>
     </footer>
   </div>
 
@@ -153,6 +155,19 @@
     </div>
   </dialog>
 
+  <!-- SET DATE & PLACE FOR SEVERAL PHOTOS -->
+  <dialog id="bulk-dialog" class="sheet" aria-labelledby="bulk-title">
+    <form id="bulk-form">
+      <h2 id="bulk-title">Set the date and place</h2>
+      <div id="bulk-fields"></div>
+      <p id="bulk-error" class="form-error" role="alert"></p>
+      <div class="form-row">
+        <button id="bulk-save" type="submit">Save</button>
+        <button id="bulk-cancel" type="button" class="button-secondary">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- CONFIRMATION DIALOG -->
   <dialog id="confirm-dialog" class="sheet confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <h2 id="confirm-title" data-confirm-title>Are you sure?</h2>
@@ -190,13 +205,16 @@
       <div id="viewer-caption" class="viewer-caption" hidden>
         <p id="viewer-title" class="viewer-title"></p>
         <p id="viewer-description" class="viewer-description"></p>
+        <p id="viewer-when" class="viewer-meta"></p>
+        <p id="viewer-where" class="viewer-meta"></p>
+        <p id="viewer-added" class="viewer-meta viewer-added"></p>
       </div>
       <div class="viewer-actions">
         <button id="viewer-favorite" class="favorite-button" type="button" aria-pressed="false">
           <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
           <span>Add to favorites</span>
         </button>
-        <button id="viewer-edit" class="button-secondary" type="button">Add details</button>
+        <button id="viewer-edit" class="button-secondary" type="button">Edit details</button>
       </div>
       <p id="viewer-status" class="viewer-status" role="status" aria-live="polite"></p>
       <form id="viewer-details-form" class="viewer-form" hidden>
@@ -204,6 +222,7 @@
         <input id="viewer-title-input" type="text" maxlength="120" placeholder="Like “Beach day with the kids”">
         <label for="viewer-description-input">Description <span class="optional">(optional)</span></label>
         <textarea id="viewer-description-input" rows="3" maxlength="2000" placeholder="Anything you'd like to remember about it"></textarea>
+        <div id="viewer-when-where"></div>
         <p id="viewer-details-error" class="form-error" role="alert"></p>
         <div class="form-row">
           <button type="submit">Save</button>

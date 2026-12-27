@@ -6,6 +6,8 @@
 
 import { db } from "../supabase.js";
 import { PHOTO_BUCKET } from "../config.js";
+import { readPhotoInfo } from "./exif.js";
+import { fieldsFromInfo, saveMeta } from "./metadata.js";
 
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
@@ -76,7 +78,13 @@ export async function preparePhoto(file) {
 
 // Upload one photo and create its database row.
 // If the row can't be saved, the uploaded file is removed again.
+// The date and place are read from the ORIGINAL file first, because
+// resizing strips them. Problems reading them never stop the upload.
 export async function uploadPhoto(file, userId) {
+  const info = Object.prototype.hasOwnProperty.call(PHOTO_EXTENSIONS, file.type)
+    ? await readPhotoInfo(file)
+    : null;
+
   const uploadFile = await preparePhoto(file);
   const extension = PHOTO_EXTENSIONS[uploadFile.type];
   const storagePath = `${userId}/${crypto.randomUUID()}.${extension}`;
@@ -99,6 +107,15 @@ export async function uploadPhoto(file, userId) {
   if (databaseError) {
     await db.storage.from(PHOTO_BUCKET).remove([storagePath]);
     throw databaseError;
+  }
+
+  if (info) {
+    try {
+      data.photo_metadata = await saveMeta(data.id, null, await fieldsFromInfo(info));
+    } catch (error) {
+      // The photo is saved; the backfill can read its date later.
+      console.warn("Couldn't save photo date/place:", error);
+    }
   }
 
   return data;
