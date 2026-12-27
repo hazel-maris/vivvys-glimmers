@@ -18,6 +18,10 @@ import { albumsView } from "./views/placeholder.js";
 
 window.__vivvyStarted = true;
 
+// The app decides where each page starts, not the browser's memory of
+// an earlier visit.
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+
 const views = {
   home: homeView,
   glimmers: glimmersView,
@@ -68,6 +72,10 @@ function render(route, { moveFocus = false } = {}) {
   document.title = route === "home"
     ? "Vivvy's Glimmers"
     : `${views[route].title} · Vivvy's Glimmers`;
+
+  // Desktop Home can't scroll (it fits the window), so never leave it
+  // part-way down: a stray scroll there would be stuck.
+  if (route === "home" && !moveFocus) window.scrollTo(0, 0);
 
   if (moveFocus) {
     window.scrollTo(0, 0);

@@ -11,7 +11,8 @@ import { stateMessage, iconSvg, toast, openDialog, setBusy } from "../lib/ui.js"
 import { signedUrls, signedUrl } from "../lib/photo-urls.js";
 import { openGallery } from "../lib/viewer.js";
 import { openPhotoPicker } from "../lib/add-dialog.js";
-import { on } from "../lib/events.js";
+import { emit, on } from "../lib/events.js";
+import { PHOTO_BUCKET } from "../config.js";
 import { metaOf, saveMeta, needsCheck, backfillMany, METADATA_COLUMNS } from "../lib/metadata.js";
 import { createWhenWhereFields } from "../lib/when-where.js";
 import { formatTaken } from "../lib/memory-dates.js";
@@ -360,6 +361,7 @@ function openAt(id) {
     resolveUrl: photo => signedUrl(photo.storage_path),
     onFavorite: saveFavorite,
     onSaveDetails: saveDetails,
+    onDelete: deletePhoto,
     returnFocusFor: photo => {
       const list = filterPhotos(photos, state);
       const position = list.findIndex(p => p.id === photo?.id);
@@ -367,9 +369,28 @@ function openAt(id) {
         pages = Math.ceil((position + 1) / PAGE_SIZE);
       }
       render();
-      return els?.grid.querySelector(`button[data-id="${photo?.id}"]`) || els?.favorites;
+      return els?.grid.querySelector(`button[data-id="${photo?.id}"]`) || els?.add;
     }
   });
+}
+
+// Remove the photo's record first (its date and place go with it), then
+// the file. If only the file removal fails, nothing shows the photo any
+// more and the leftover file stays private.
+async function deletePhoto(photo) {
+  const { data, error } = await db.from("photos").delete().eq("id", photo.id).select("id");
+  if (error || !data?.length) {
+    console.error("Photo delete error:", error || "no row deleted");
+    return false;
+  }
+  const { error: fileError } = await db.storage.from(PHOTO_BUCKET).remove([photo.storage_path]);
+  if (fileError) console.warn("Photo file left in storage:", fileError);
+
+  photos = photos.filter(p => p.id !== photo.id);
+  chosen.delete(photo.id);
+  render();
+  emit("photos-changed", { source: "photos" });
+  return true;
 }
 
 async function saveFavorite(photo, value) {
@@ -567,8 +588,8 @@ async function runCheck() {
 }
 
 // New photos from the Add dialog.
-on("photos-changed", () => {
-  if (loaded) load();
+on("photos-changed", ({ source }) => {
+  if (loaded && source !== "photos") load();
 });
 
 

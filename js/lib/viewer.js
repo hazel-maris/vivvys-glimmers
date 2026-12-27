@@ -6,7 +6,7 @@
 // Tapping the dark backdrop or pressing Escape closes it.
 // ============================================================
 
-import { openDialog } from "./ui.js";
+import { openDialog, confirmDialog } from "./ui.js";
 import { optionalText, formatDay } from "./collections.js";
 import { formatTaken, formatPlace } from "./memory-dates.js";
 import { createWhenWhereFields } from "./when-where.js";
@@ -25,6 +25,7 @@ const titleText = document.getElementById("viewer-title");
 const descriptionText = document.getElementById("viewer-description");
 const favoriteButton = document.getElementById("viewer-favorite");
 const editButton = document.getElementById("viewer-edit");
+const deleteButton = document.getElementById("viewer-delete");
 const actions = viewer.querySelector(".viewer-actions");
 const form = document.getElementById("viewer-details-form");
 const titleInput = document.getElementById("viewer-title-input");
@@ -38,7 +39,7 @@ const addedText = document.getElementById("viewer-added");
 const whenWhere = createWhenWhereFields({ mode: "single" });
 document.getElementById("viewer-when-where").append(whenWhere.el);
 
-let gallery = null;  // { items, index, resolveUrl, onFavorite, onSaveDetails, returnFocusFor }
+let gallery = null;  // { items, index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor }
 let showToken = 0;
 
 
@@ -57,6 +58,7 @@ export function openViewer({ src, alt = "An enlarged memory", returnFocus }) {
   if (!src) return;
   gallery = null;
   setGalleryControls(false);
+  deleteButton.hidden = true;
   loading.hidden = true;
   image.hidden = false;
   image.src = src;
@@ -67,11 +69,12 @@ export function openViewer({ src, alt = "An enlarged memory", returnFocus }) {
 }
 
 export function openGallery({
-  items, index = 0, resolveUrl, onFavorite, onSaveDetails, returnFocusFor
+  items, index = 0, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor
 }) {
   if (!items?.length) return;
-  gallery = { items, index, resolveUrl, onFavorite, onSaveDetails, returnFocusFor };
+  gallery = { items: [...items], index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor };
   setGalleryControls(true);
+  deleteButton.hidden = !onDelete;
   document.body.classList.add("photo-viewer-open");
   // Focus returns to the last photo viewed (see the close handler).
   openDialog(viewer, { returnFocus: false });
@@ -87,9 +90,12 @@ export function isViewerOpen() {
   return viewer.open;
 }
 
+let deletedLast = false;
+
 viewer.addEventListener("close", () => {
   showToken++;
-  const returnTo = gallery?.returnFocusFor?.(gallery.items[gallery.index]);
+  const returnTo = gallery?.returnFocusFor?.(deletedLast ? null : gallery.items[gallery.index]);
+  deletedLast = false;
   gallery = null;
   image.removeAttribute("src");
   image.alt = "";
@@ -308,6 +314,46 @@ form.addEventListener("submit", async event => {
   renderInfo();
   image.alt = describe(item, gallery.index, gallery.items.length);
   editButton.focus();
+});
+
+// ------------------------------------------------------------
+// Gallery: delete (always asks first)
+// ------------------------------------------------------------
+
+deleteButton.addEventListener("click", async () => {
+  if (!gallery?.onDelete) return;
+  const item = gallery.items[gallery.index];
+  const confirmed = await confirmDialog({
+    title: "Delete this photo?",
+    message: "It will be removed from Vivvy's Glimmers for good, along with its title, date and place. This can't be undone.",
+    confirmLabel: "Delete photo",
+    cancelLabel: "Keep it",
+    danger: true,
+    returnFocus: deleteButton
+  });
+  if (!confirmed || !gallery) return;
+
+  deleteButton.disabled = true;
+  viewerStatus.textContent = "Deleting...";
+  const ok = await gallery.onDelete(item);
+  deleteButton.disabled = false;
+  if (!gallery) return;
+
+  if (!ok) {
+    viewerStatus.textContent = "Couldn't delete the photo. Please try again.";
+    deleteButton.focus();
+    return;
+  }
+
+  gallery.items.splice(gallery.index, 1);
+  if (!gallery.items.length) {
+    deletedLast = true;
+    closeViewer();
+    return;
+  }
+  await showItem(Math.min(gallery.index, gallery.items.length - 1));
+  viewerStatus.textContent = "The photo was deleted.";
+  (nextButton.disabled ? closeButton : nextButton).focus();
 });
 
 // Escape while editing closes the form, not the whole viewer.
