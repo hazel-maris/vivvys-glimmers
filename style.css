@@ -1,217 +1,386 @@
 /* ============================================================
    VIVVY'S GLIMMERS — MOBILE FIRST + DESKTOP
    ============================================================ */
+
+:root {
+  --lavender: #80618e;        /* main accent (v1) */
+  --lavender-dark: #5e4569;   /* text on soft backgrounds */
+  --lavender-soft: #eee7f1;   /* soft buttons, active nav */
+  --page: #f8f3f8;            /* page background (v1) */
+  --ink: #403448;             /* body text (v1) */
+  --ink-muted: #6b5876;
+  --line: #c9bdce;
+  --card: #ffffff;
+  --danger: #a3324a;
+  --nav-height: 72px;
+  --radius: 16px;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
   min-height: 100vh;
   font-family: system-ui, sans-serif;
-  background: #f8f3f8;
-  color: #403448;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  background: var(--page);
+  color: var(--ink);
 }
 
-main { width: min(100% - 32px, 420px); margin: 24px auto 48px; }
-h1 { color: #80618e; }
-section {
-  padding: 20px;
-  margin-top: 20px;
-  background: white;
-  border-radius: 16px;
-}
-/* Mobile reading order: glimmer, photo, then action buttons. */
-.dashboard { display: flex; flex-direction: column; }
-.dashboard-left { display: contents; }
-#glimmer-section { order: 1; }
-#photo-card { order: 2; }
-#add-memories-section { order: 3; }
+h1 { color: var(--lavender); }
 h2 { margin-top: 0; }
 h3 { margin-bottom: 12px; }
 
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+.skip-link {
+  position: absolute; left: 12px; top: -60px; z-index: 2000;
+  padding: 12px 18px; border-radius: 10px;
+  background: var(--lavender); color: white; font-weight: 600;
+}
+.skip-link:focus { top: 12px; }
+
+
+/* ------------------------------------------------------------
+   Cards, forms and buttons (v1 look)
+   ------------------------------------------------------------ */
+
+.card {
+  padding: 20px;
+  margin-top: 20px;
+  background: var(--card);
+  border-radius: var(--radius);
+}
+
 form { display: flex; flex-direction: column; gap: 12px; }
+label { font-weight: 600; }
 input, textarea, button { font: inherit; }
 input:not([type="file"]), textarea {
   width: 100%; padding: 14px;
-  border: 1px solid #c9bdce; border-radius: 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: white; color: var(--ink);
 }
+textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
+
 button {
-  width: 100%; padding: 14px;
+  width: 100%; min-height: 52px; padding: 14px;
   border: none; border-radius: 10px;
-  background: #80618e; color: white; cursor: pointer;
+  background: var(--lavender); color: white; cursor: pointer;
 }
 button:disabled { opacity: .6; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, textarea:focus-visible {
-  outline: 3px solid #80618e; outline-offset: 3px;
+.button-secondary { background: var(--lavender-soft); color: var(--ink); }
+.button-danger { background: var(--danger); color: white; }
+.form-error { margin: 0; color: var(--danger); font-weight: 600; }
+.form-error:empty { display: none; }
+
+:focus-visible { outline: 3px solid var(--lavender); outline-offset: 3px; }
+.view-heading:focus { outline: none; }
+.view-heading:focus-visible { outline: 3px solid var(--lavender); }
+
+
+/* ------------------------------------------------------------
+   App shell — mobile: header on top, tab bar on the bottom
+   ------------------------------------------------------------ */
+
+.app-shell {
+  width: min(100% - 32px, 560px);
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 0 32px;
 }
 
+body.signed-in .app-shell {
+  padding-bottom: calc(var(--nav-height) + 24px + env(safe-area-inset-bottom));
+}
+
+.app-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.app-header h1 { margin: 8px 0; font-size: clamp(1.6rem, 6vw, 2rem); line-height: 1.2; }
+
+.add-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 0 0 auto; width: auto; min-width: 96px; min-height: 52px;
+  padding: 10px 20px; border-radius: 999px;
+  font-weight: 600; font-size: 1.05rem;
+  box-shadow: 0 2px 8px rgba(128, 97, 142, .25);
+}
+
+.app-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 500;
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  min-height: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  padding: 6px max(6px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px, env(safe-area-inset-left));
+  background: white;
+  border-top: 1px solid var(--lavender-soft);
+  box-shadow: 0 -2px 12px rgba(64, 52, 72, .06);
+}
+.app-nav a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 60px; padding: 4px 2px; border-radius: 12px;
+  color: var(--ink-muted); text-decoration: none;
+  font-size: .82rem; font-weight: 600;
+}
+.app-nav a:hover { color: var(--lavender-dark); }
+.app-nav a[aria-current="page"] { background: var(--lavender-soft); color: var(--lavender-dark); }
+.app-nav a:focus-visible { outline-offset: -3px; }
+
+main:focus { outline: none; }
+
+.view > .view-heading { margin: 16px 0 0; color: var(--lavender-dark); font-size: 1.5rem; }
+.view-body { margin-top: 16px; }
+
+.boot-message { margin-top: 24px; color: var(--lavender); }
+
+.login-card { max-width: 440px; }
+.login-status { min-height: 24px; margin-bottom: 0; color: var(--lavender-dark); }
+
+.app-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 24px;
+}
+.sign-out {
+  width: auto; min-height: 48px; padding: 10px 18px;
+  background: transparent; color: var(--lavender);
+  border: 1px solid var(--lavender);
+}
+.app-version { margin: 0; color: var(--ink-muted); font-size: .9rem; }
+
+
+/* ------------------------------------------------------------
+   Home dashboard. Mobile reading order: glimmer, then photo.
+   ------------------------------------------------------------ */
+
+.dashboard { display: flex; flex-direction: column; }
 #daily-glimmer { font-size: 1.15rem; line-height: 1.6; }
-.memory-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.memory-actions button { padding: 14px 6px; font-size: .92rem; }
-#toggle-bulk-upload-button { grid-column: 1 / -1; }
-#add-glimmer-form { margin-top: 20px; }
-#add-glimmer-form label { font-weight: 600; }
-#new-glimmer { min-height: 100px; resize: vertical; line-height: 1.5; }
-#cancel-glimmer-button { background: #eee7f1; color: #403448; }
 
-.inline-bulk { padding: 16px 0 0; margin-top: 18px; border-top: 1px solid #eee7f1; border-radius: 0; }
-.inline-bulk p { line-height: 1.5; }
-#bulk-photo-input { display: block; width: 100%; max-width: 100%; margin: 12px 0; }
-#bulk-upload-status { overflow-wrap: anywhere; }
-
-#photo-section { margin: 0; }
 .photo-preview {
   display: flex; align-items: center; justify-content: center;
-  width: 100%; height: clamp(130px, 22dvh, 190px);
+  width: 100%; height: clamp(180px, 34dvh, 320px);
   margin-top: 16px; padding: 0;
-  background: #f8f3f8; overflow: hidden; cursor: zoom-in;
+  background: var(--page); overflow: hidden; cursor: zoom-in;
 }
 #daily-photo { display: block; width: 100%; height: 100%; object-fit: contain; }
-#photo-message { color: #80618e; line-height: 1.5; }
+#photo-message { color: var(--lavender); line-height: 1.5; }
+#photo-message:empty { display: none; }
 #next-photo-button { margin-top: 16px; }
-#photo-input { display: none; }
-#status { min-height: 24px; }
-.sign-out { width: auto; padding: 10px 18px; background: transparent; color: #80618e; border: 1px solid #80618e; }
 
-/* Fullscreen viewer on mobile and desktop */
-.photo-viewer {
-  position: fixed; inset: 0; z-index: 1000;
+
+/* ------------------------------------------------------------
+   Empty / loading states
+   ------------------------------------------------------------ */
+
+.state-message {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 40px 24px; background: var(--card); border-radius: var(--radius);
+  color: var(--ink-muted);
+}
+.state-message .icon { color: var(--lavender); }
+.state-message p { margin: 8px 0 0; max-width: 36ch; }
+.state-message .state-title { color: var(--ink); font-size: 1.2rem; font-weight: 600; }
+
+
+/* ------------------------------------------------------------
+   Toast messages (sit above the tab bar on phones)
+   ------------------------------------------------------------ */
+
+.toast-region {
+  position: fixed; z-index: 1500;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--nav-height) + 16px + env(safe-area-inset-bottom));
+  width: min(100% - 24px, 520px);
+  pointer-events: none;
+}
+.toast {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 8px 8px 18px; border-radius: 14px;
+  background: var(--ink); color: white;
+  box-shadow: 0 6px 24px rgba(64, 52, 72, .25);
+  pointer-events: auto;
+}
+.toast p { flex: 1; margin: 8px 0; overflow-wrap: anywhere; }
+.toast-success { background: var(--lavender-dark); }
+.toast-error { background: var(--danger); }
+.toast-close {
+  flex: 0 0 auto; width: 48px; min-height: 48px; padding: 0;
   display: flex; align-items: center; justify-content: center;
-  padding: 72px 12px 24px;
+  background: transparent; color: white;
+}
+.toast-close:focus-visible { outline-color: white; outline-offset: -4px; }
+
+
+/* ------------------------------------------------------------
+   Dialogs: bottom sheet on phones, centered box on desktop
+   ------------------------------------------------------------ */
+
+dialog.sheet {
+  width: min(100% - 24px, 520px);
+  max-height: calc(100dvh - 48px);
+  margin: auto auto max(12px, env(safe-area-inset-bottom));
+  padding: 20px; border: none; border-radius: 20px;
+  background: var(--card); color: var(--ink);
+  overflow-y: auto;
+}
+dialog::backdrop { background: rgba(64, 52, 72, .45); }
+
+.sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet-header h2 { margin: 0; color: var(--lavender-dark); }
+.icon-button {
+  flex: 0 0 auto; width: 48px; min-height: 48px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--lavender-soft); color: var(--ink);
+}
+
+.add-menu { display: grid; gap: 12px; }
+.add-choice {
+  display: flex; align-items: center; gap: 16px;
+  min-height: 80px; padding: 16px 18px; text-align: left;
+  background: var(--lavender-soft); color: var(--ink); border-radius: 14px;
+}
+.add-choice .icon { flex: 0 0 auto; color: var(--lavender); }
+.add-choice span { display: flex; flex-direction: column; gap: 2px; }
+.add-choice strong { font-size: 1.1rem; }
+.add-choice small { color: var(--ink-muted); font-size: .95rem; }
+.add-choice:hover { background: #e5dbea; }
+
+.photo-progress { margin: 8px 0 16px; font-size: 1.1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.photo-progress:focus { outline: none; }
+
+dialog.confirm h2 { color: var(--ink); }
+.confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+
+
+/* ------------------------------------------------------------
+   Fullscreen viewer on mobile and desktop
+   ------------------------------------------------------------ */
+
+dialog.photo-viewer {
+  width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: none;
   background: rgba(22, 17, 27, .96);
 }
-.photo-viewer img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+dialog.photo-viewer::backdrop { background: rgba(22, 17, 27, .96); }
+.photo-viewer-stage {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  padding: 72px 12px 24px;
+}
+.photo-viewer-stage img {
+  display: block; max-width: 100%; max-height: 100%;
+  width: auto; height: auto; object-fit: contain;
+}
 .photo-viewer-close {
-  position: absolute;
+  position: absolute; z-index: 1;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
   display: flex; align-items: center; justify-content: center;
-  width: 48px; height: 48px; padding: 0;
-  border-radius: 50%; background: white; color: #403448;
-  font-size: 32px; line-height: 1;
+  width: 52px; min-height: 52px; height: 52px; padding: 0;
+  border-radius: 50%; background: white; color: var(--ink);
 }
+.photo-viewer-close:focus-visible { outline-color: white; }
 body.photo-viewer-open { overflow: hidden; }
 
-/* Desktop: compact controls left, spacious collage right */
+
+/* ============================================================
+   DESKTOP — sidebar navigation, wider content
+   ============================================================ */
+
 @media (min-width: 768px) {
-  main { width: min(100% - 64px, 1200px); margin: 40px auto 64px; }
-  .dashboard { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .dashboard-left { display: block; min-width: 0; }
-  #photo-card { margin-top: 20px; min-width: 0; }
-  #photo-card h2 { margin-bottom: 16px; }
-  .photo-preview { height: min(65vh, 650px); }
-  section { padding: 28px; border-radius: 20px; }
-  #login-section { max-width: 440px; }
-  .memory-actions { grid-template-columns: 1fr; }
-  #toggle-bulk-upload-button { grid-column: auto; }
-  .memory-actions button { font-size: 1rem; }
+  :root { --sidebar: 200px; }
+
+  .app-shell {
+    width: min(100% - 48px, 1280px);
+    display: grid;
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    grid-template-areas: "header header" "nav main" "nav footer";
+    grid-template-rows: auto 1fr auto;
+    column-gap: 28px;
+    padding-top: 20px;
+  }
+  body.signed-in .app-shell { padding-bottom: 24px; }
+  body:not(.signed-in) .app-shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "main" "footer"; }
+
+  .app-header { grid-area: header; }
+  main { grid-area: main; min-width: 0; }
+  .app-footer { grid-area: footer; }
+
+  .app-nav {
+    grid-area: nav;
+    position: sticky; top: 20px; align-self: start;
+    display: flex; flex-direction: column; gap: 6px;
+    min-height: 0; margin-top: 16px; padding: 10px;
+    border: none; border-radius: var(--radius); box-shadow: none;
+  }
+  .app-nav a {
+    flex-direction: row; justify-content: flex-start; gap: 12px;
+    min-height: 52px; padding: 10px 14px;
+    font-size: 1.05rem;
+  }
+
+  .toast-region { bottom: 24px; }
+
+  dialog.sheet { margin: auto; }
+
+  .card { padding: 28px; border-radius: 20px; }
+
+  .dashboard {
+    display: grid;
+    grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+    gap: 24px; align-items: start;
+  }
+  .dashboard > .card { margin-top: 16px; min-width: 0; }
+  .photo-preview { height: min(60vh, 620px); }
 }
 
 
 /* ============================================================
-   DESKTOP — FIT DASHBOARD INSIDE THE BROWSER WINDOW
-   Only applies when there is enough space for a usable layout.
+   DESKTOP HOME — fit the dashboard inside the browser window.
+   Only on Home, so the gallery pages can scroll normally.
    ============================================================ */
 
 @media (min-width: 768px) and (min-height: 600px) {
-  html, body {
-    height: 100%;
-  }
+  body[data-route="home"] { height: 100dvh; overflow: hidden; }
 
-  body {
-    overflow: hidden;
-  }
-
-  main {
+  body[data-route="home"] .app-shell {
     height: 100dvh;
-    width: min(100% - 48px, 1200px);
-    margin: 0 auto;
-    padding: 22px 0 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-height: 0;
+    padding-top: 16px; padding-bottom: 12px;
   }
 
-  main > h1 {
-    flex: 0 0 auto;
-    margin: 0 0 4px;
-    line-height: 1.25;
+  body[data-route="home"] main,
+  body[data-route="home"] #app-views,
+  body[data-route="home"] .view-home {
+    display: flex; flex-direction: column; min-height: 0;
   }
+  body[data-route="home"] #app-views,
+  body[data-route="home"] .view-home { flex: 1 1 auto; }
 
-  .dashboard {
-    flex: 1 1 auto;
-    min-height: 0;
-    grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
-    gap: 20px;
+  body[data-route="home"] .dashboard {
+    flex: 1 1 auto; min-height: 0;
     align-items: stretch;
   }
+  body[data-route="home"] .dashboard > .card { margin-top: 16px; }
 
-  .dashboard-left {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    gap: 14px;
-    overflow-y: auto;
-  }
+  body[data-route="home"] #glimmer-section { overflow-y: auto; align-self: start; max-height: 100%; }
 
-  #glimmer-section,
-  #add-memories-section {
-    margin: 0;
-    flex: 0 0 auto;
-  }
-
-  #photo-card {
-    height: 100%;
-    min-height: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
+  body[data-route="home"] #photo-card {
+    display: flex; flex-direction: column; min-height: 0;
     padding: 22px 24px;
   }
+  body[data-route="home"] #photo-card h2 { flex: 0 0 auto; margin: 0 0 10px; }
+  body[data-route="home"] .photo-preview { flex: 1 1 auto; height: auto; min-height: 0; margin-top: 0; }
+  body[data-route="home"] #next-photo-button { flex: 0 0 auto; margin-top: 12px; }
+  body[data-route="home"] .app-footer { margin-top: 12px; }
+}
 
-  #photo-section {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  #photo-card h2 {
-    flex: 0 0 auto;
-    margin: 0 0 10px;
-  }
-
-  .photo-preview {
-    flex: 1 1 auto;
-    height: auto;
-    min-height: 0;
-    max-height: none;
-    margin-top: 0;
-  }
-
-  #photo-message:empty {
-    display: none;
-  }
-
-  #next-photo-button {
-    flex: 0 0 auto;
-    margin-top: 12px;
-  }
-
-  #status {
-    flex: 0 0 auto;
-    min-height: 0;
-    margin: 0;
-  }
-
-  #status:empty {
-    display: none;
-  }
-
-  #sign-out-button {
-    flex: 0 0 auto;
-    align-self: flex-start;
-    margin: 0;
-  }
+@media (prefers-reduced-motion: no-preference) {
+  .app-nav a, .add-choice, button { transition: background-color .15s ease, color .15s ease; }
 }
