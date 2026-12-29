@@ -18,6 +18,15 @@ import { albumsView } from "./views/placeholder.js";
 
 window.__vivvyStarted = true;
 
+// Public demo account for visitors (for example, people reading a resume).
+// It holds only made-up data and resets every night. The database keeps
+// visitors from changing its email or password; see
+// supabase/migrations/20261228000000_demo_account.sql.
+// (Kept here, not in config.js: main.js is versioned in index.html, so a
+// cached old config.js can't break the app right after a deploy.)
+const DEMO_EMAIL = "demo.vivvy@example.com";
+const DEMO_PASSWORD = "try-vivvys-glimmers";
+
 // The app decides where each page starts, not the browser's memory of
 // an earlier visit.
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -38,6 +47,8 @@ const appNav = document.getElementById("app-nav");
 const appViews = document.getElementById("app-views");
 const addButton = document.getElementById("add-button");
 const signOutButton = document.getElementById("sign-out-button");
+const demoButton = document.getElementById("demo-button");
+const demoBanner = document.getElementById("demo-banner");
 
 document.querySelectorAll("[data-app-version]").forEach(el => {
   el.textContent = `Version ${APP_VERSION}`;
@@ -110,6 +121,9 @@ window.addEventListener("hashchange", () => {
 
 function enterApp(signedInUser) {
   user = signedInUser;
+  const isDemo = signedInUser.app_metadata?.demo === true;
+  document.body.classList.toggle("is-demo", isDemo);
+  demoBanner.hidden = !isDemo;
   bootMessage.hidden = true;
   loginSection.hidden = true;
   loginStatus.textContent = "";
@@ -141,7 +155,8 @@ function clearPrivateContent() {
   appViews.hidden = true;
   addButton.hidden = true;
   signOutButton.hidden = true;
-  document.body.classList.remove("signed-in");
+  document.body.classList.remove("signed-in", "is-demo");
+  demoBanner.hidden = true;
   delete document.body.dataset.route;
   document.title = "Vivvy's Glimmers";
 
@@ -152,18 +167,13 @@ function clearPrivateContent() {
   showLogin();
 }
 
-loginForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const submit = loginForm.querySelector('button[type="submit"]');
-  setBusy(submit, true, "Signing in...");
+async function signIn(email, password, button, busyText) {
+  setBusy(button, true, busyText);
   loginStatus.textContent = "";
 
-  const { data, error } = await db.auth.signInWithPassword({
-    email: document.getElementById("email").value,
-    password: document.getElementById("password").value
-  });
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
 
-  setBusy(submit, false);
+  setBusy(button, false);
 
   if (error) {
     console.error("Supabase login error:", error);
@@ -173,6 +183,20 @@ loginForm.addEventListener("submit", async event => {
 
   loginForm.reset();
   enterApp(data.user);
+}
+
+loginForm.addEventListener("submit", event => {
+  event.preventDefault();
+  signIn(
+    document.getElementById("email").value,
+    document.getElementById("password").value,
+    loginForm.querySelector('button[type="submit"]'),
+    "Signing in..."
+  );
+});
+
+demoButton.addEventListener("click", () => {
+  signIn(DEMO_EMAIL, DEMO_PASSWORD, demoButton, "Opening the demo...");
 });
 
 signOutButton.addEventListener("click", async () => {

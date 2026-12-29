@@ -763,3 +763,43 @@ input[type="date"] { min-height: 52px; }
   .viewer-actions:has(.viewer-delete:not([hidden])) { grid-template-columns: repeat(3, auto); }
   .viewer-delete { grid-column: auto; }
 }
+
+
+/* ------------------------------------------------------------
+   Public demo account
+   ------------------------------------------------------------ */
+
+.demo-banner {
+  /* Phones: its own line under the title and the Add button. */
+  order: 3; flex: 1 1 100%;
+  margin: 4px 0 0; padding: 10px 14px;
+  border: 1px solid #e3c873; border-radius: 12px;
+  background: #fff6db; color: #4d3a00;
+  font-size: .92rem; line-height: 1.35;
+}
+.demo-banner p { margin: 0; }
+
+.demo-invite {
+  margin-top: 24px; padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.demo-invite h3 { margin-top: 0; margin-bottom: 4px; }
+.demo-invite p { margin-top: 0; color: var(--ink-muted); }
+
+.demo-only { display: none; }
+body.is-demo .demo-only { display: block; }
+.demo-note {
+  margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff6db; color: #4d3a00;
+  font-size: .95rem;
+}
+
+body.is-demo .app-header { flex-wrap: wrap; }
+
+@media (min-width: 768px) {
+  /* Desktop: between the title and the Add button, so Home still fits
+     the window. */
+  body.is-demo .app-header { flex-wrap: nowrap; }
+  .demo-banner { order: 0; flex: 1 1 auto; max-width: 760px; margin: 0 8px; }
+}

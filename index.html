@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f3f8">
   <title>Vivvy's Glimmers</title>
-  <link rel="stylesheet" href="style.css?v=2.0.0-phase-4">
+  <link rel="stylesheet" href="style.css?v=2.0.0-phase-4-demo">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" defer></script>
-  <script type="module" src="js/main.js?v=2.0.0-phase-4"></script>
+  <script type="module" src="js/main.js?v=2.0.0-phase-4-demo"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -15,6 +15,9 @@
   <div class="app-shell">
     <header class="app-header">
       <h1>Vivvy's Glimmers ♡</h1>
+      <aside id="demo-banner" class="demo-banner" aria-label="Demo notice" hidden>
+        <p><strong>You're exploring a public demo.</strong> Everything here is made up. Please don't add personal photos or information: anyone can see the demo, and it resets every night.</p>
+      </aside>
       <button id="add-button" class="add-button" type="button" aria-haspopup="dialog" hidden>
         <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
         <span>Add</span>
@@ -57,6 +60,12 @@
           <button type="submit">Sign In</button>
         </form>
         <p id="login-status" class="login-status" role="status" aria-live="polite"></p>
+
+        <div class="demo-invite">
+          <h3>Just visiting?</h3>
+          <p>Vivvy's Glimmers is a private scrapbook of happy memories. Explore a demo filled with made-up glimmers, photos and videos. You can add and delete things; the demo resets every night.</p>
+          <button id="demo-button" type="button" class="button-secondary">Try the demo</button>
+        </div>
       </section>
 
       <div id="app-views" hidden>
@@ -142,6 +151,8 @@
         <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
+
+    <p class="demo-note demo-only">Demo: please don't add personal photos or information. What you add here is visible to other visitors and deleted every night.</p>
 
     <div data-panel="menu" class="add-menu">
       <button id="choose-glimmer" type="button" class="add-choice">
