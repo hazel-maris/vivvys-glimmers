@@ -47,6 +47,15 @@ const appNav = document.getElementById("app-nav");
 const appViews = document.getElementById("app-views");
 const addButton = document.getElementById("add-button");
 const signOutButton = document.getElementById("sign-out-button");
+const appFooter = document.getElementById("app-footer");
+
+// Sign Out sits under the menu on wide screens, and at the bottom of the
+// page on phones, where the menu is the tab bar.
+const wideScreen = window.matchMedia("(min-width: 768px)");
+function placeSignOut() {
+  if (wideScreen.matches) appNav.append(signOutButton);
+  else appFooter.prepend(signOutButton);
+}
 const demoButton = document.getElementById("demo-button");
 const demoBanner = document.getElementById("demo-banner");
 
@@ -198,6 +207,9 @@ loginForm.addEventListener("submit", event => {
 demoButton.addEventListener("click", () => {
   signIn(DEMO_EMAIL, DEMO_PASSWORD, demoButton, "Opening the demo...");
 });
+
+placeSignOut();
+wideScreen.addEventListener("change", placeSignOut);
 
 signOutButton.addEventListener("click", async () => {
   setBusy(signOutButton, true, "Signing out...");
