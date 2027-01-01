@@ -1,6 +1,6 @@
 // ============================================================
-// IMPORT DIALOG — choose photos, see exactly which albums will be
-// made, change anything, then start.
+// BULK UPLOAD DIALOG — choose photos, see them, pick their album, then
+// start. Opened from inside an album, everything goes to that album.
 // ============================================================
 
 import { api, awsInfo } from "../aws/api.js";
@@ -8,7 +8,8 @@ import { allAlbums, sortAlbums } from "../albums-data.js";
 import { plural } from "../collections.js";
 import { openDialog, setBusy } from "../ui.js";
 import { rememberedFolders, startImport } from "./manager.js";
-import { describeGroup, describeProblems, formatBytes, groupByFolder, groupNotes, IMPORT_ACCEPT } from "./plan.js";
+import { describeGroup, describeProblems, formatBytes, groupByFolder, groupNotes, IMPORT_ACCEPT, problemWith } from "./plan.js";
+import { clearPreviews, previewTile } from "./previews.js";
 
 const dialog = document.getElementById("import-dialog");
 const q = selector => dialog.querySelector(selector);
@@ -47,14 +48,18 @@ export async function openImport({ opener, album = null, job = null } = {}) {
   addTo = null;
   errorText.textContent = "";
   notice.hidden = true;
-  title.textContent = job ? "Carry on with your import" : album ? `Add photos to “${album.name}”` : "Import photos";
+  title.textContent = job ? "Carry on with your upload" : album ? `Bulk upload to “${album.name}”` : "Bulk upload";
   intro.textContent = job
     ? "Choose the same folders or photos again. Anything already saved is recognized and won't be uploaded twice."
-    : "Your photos stay on your device. This saves a copy of each one here.";
+    : album
+      ? `Everything you choose goes into “${album.name}”. Your photos stay on your device too.`
+      : "Your photos stay on your device. This saves a copy of each one here.";
   folderButton.hidden = !FOLDERS;
   render();
   openDialog(dialog, { returnFocus: opener });
-  (FOLDERS ? folderButton : photosButton).focus();
+  (FOLDERS && !album ? folderButton : photosButton).focus();
+  // Inside an album there's nothing to decide first: go straight to the photos.
+  if (album) photoInput.click();
   try {
     const [found, folders] = await Promise.all([allAlbums(), job ? rememberedFolders(job.id) : null]);
     if (run !== opening) return;
@@ -70,6 +75,7 @@ export async function openImport({ opener, album = null, job = null } = {}) {
 
 export function resetImportDialog() {
   opening++;
+  clearPreviews();
   groups = [];
   albums = [];
   resume = preset = addTo = null;
@@ -82,8 +88,8 @@ function firstTarget(group) {
   if (before && (!before.id || albums.some(album => album.id === before.id))) {
     return before.id ? { kind: "album", id: before.id, name: group.name } : { kind: "unfiled", name: group.name };
   }
-  if (preset) return { kind: "album", id: preset.id, name: group.name };
   if (group.hidden || !group.count) return { kind: "skip", name: group.name };
+  if (preset) return { kind: "album", id: preset.id, name: group.name };
   return { kind: "new", name: group.name };
 }
 
@@ -107,7 +113,11 @@ function addFiles(group, files) {
 // ------------------------------------------------------------
 
 folderButton.addEventListener("click", () => folderInput.click());
-photosButton.addEventListener("click", () => { addTo = null; photoInput.click(); });
+photosButton.addEventListener("click", () => {
+  // Inside an album, more photos simply join the ones already chosen.
+  addTo = preset ? groups.find(group => !group.path) || null : null;
+  photoInput.click();
+});
 
 function take(input, wantedFolders) {
   const files = Array.from(input.files);
@@ -171,7 +181,7 @@ function options(group) {
   const list = [
     ["new", "Make a new album"],
     ["unfiled", "No album (just Photos)"],
-    ["skip", "Don't import these"]
+    ["skip", "Don't upload these"]
   ];
   const others = groups.filter(other => other !== group && other.target.kind === "new" && other.target.name.trim());
   return [
@@ -183,6 +193,51 @@ function options(group) {
   ];
 }
 const targetValue = target => (target.kind === "album" ? `album:${target.id}` : target.kind === "same" ? `same:${target.uid}` : target.kind);
+
+// The photos themselves, a few at a time. Kept on the group, so choosing an
+// album doesn't draw them all again.
+const FIRST = 12;
+function previews(group) {
+  const usable = group.files.filter(file => !problemWith(file, awsInfo()?.maxPhotoBytes));
+  group.show ??= FIRST;
+  if (!group.previews) {
+    const grid = element("div", { className: "preview-grid" });
+    const more = element("button", { type: "button", className: "button-secondary preview-more" });
+    const info = element("p", { className: "field-note", role: "status" });
+    const advice = element("p", { className: "import-notice", hidden: true });
+    group.previews = { grid, more, info, advice, drawn: new Set(), read: 0, dates: 0, places: 0 };
+    more.addEventListener("click", () => { group.show += 24; previews(group); if (more.hidden) grid.lastElementChild?.scrollIntoView({ block: "nearest" }); });
+  }
+  const p = group.previews;
+  for (const file of usable.slice(0, group.show)) {
+    if (p.drawn.has(file)) continue;
+    p.drawn.add(file);
+    p.grid.append(previewTile(file, { onInfo: found => {
+      p.read++;
+      p.dates += found.date;
+      p.places += found.place;
+      describeInfo(group);
+    } }));
+  }
+  const left = usable.length - p.drawn.size;
+  p.more.hidden = left <= 0;
+  p.more.textContent = `Show more (${left.toLocaleString()} more)`;
+  describeInfo(group);
+  return [p.grid, p.more, p.info, p.advice];
+}
+
+// Say whether the phone passed on when and where the photos were taken.
+// Once they're uploaded without it, it's too late to get it back.
+function describeInfo(group) {
+  const { info, advice, drawn, read, dates, places } = group.previews;
+  info.hidden = !drawn.size;
+  if (read < drawn.size) { info.textContent = "Checking when and where they were taken..."; return; }
+  const part = n => `${n.toLocaleString()} of ${read.toLocaleString()}`;
+  info.textContent = `Date found: ${part(dates)}. Place found: ${part(places)}.`;
+  advice.hidden = !(dates && !places);
+  advice.textContent = "These photos don't say where they were taken. Some phones remove the place before a website can see it. " +
+    `To keep it, ${FOLDERS ? "try “Choose folders”, or " : ""}copy the photos to a computer with a cable and upload them from there.`;
+}
 
 function card(group) {
   const id = `import-group-${group.uid}`;
@@ -225,13 +280,15 @@ function card(group) {
   const facts = `${plural(group.count, "photo")} · ${formatBytes(group.bytes)}`;
   const problems = describeProblems(group.problems);
   const li = element("li", { className: `import-group${group.target.kind === "skip" ? " is-skipped" : ""}`, "data-uid": group.uid },
-    element("h3", { text: group.path || "Photos you chose" }),
-    element("p", { className: "import-facts", text: group.count ? facts : "No photos that can be imported" }),
+    // Pictures say more than folder and file names; screen readers still get the name.
+    element("h3", { className: "visually-hidden", text: group.path || "Photos you chose" }),
+    ...previews(group),
+    element("p", { className: "import-facts", text: group.count ? facts : "No photos that can be uploaded" }),
     ...(problems ? [element("p", { className: "import-problem", text: `Will be left out: ${problems}.` })] : []),
-    ...(group.hidden ? [element("p", { className: "field-note", text: "This is a hidden folder, usually small copies your phone makes. It's left out unless you choose an album." })] : []),
-    element("div", { className: "field" }, element("label", { for: select.id, text: "Save to" }), select),
-    nameField, notes);
-  if (!group.path) {
+    ...(group.hidden ? [element("p", { className: "field-note", text: `This is a hidden folder, usually small copies your phone makes. It's left out${preset ? "" : " unless you choose an album"}.` })] : []),
+    // Opened from an album: it's already decided.
+    ...(preset ? [] : [element("div", { className: "field" }, element("label", { for: select.id, text: "Put them in" }), select), nameField, notes]));
+  if (!group.path && !preset) {
     const more = element("button", { type: "button", className: "button-secondary", text: "Add more photos to this one" });
     more.addEventListener("click", () => { addTo = group; photoInput.click(); });
     li.append(more);
@@ -264,15 +321,15 @@ function render() {
   const made = going.filter(group => group.target.kind === "new").length;
   summary.hidden = !groups.length;
   summary.textContent = count
-    ? `Ready to import ${plural(count, "photo")} (${formatBytes(going.reduce((sum, group) => sum + group.bytes, 0))})` +
-      `${made ? `. ${plural(made, "new album")} will be made` : ""}.`
-    : "Nothing chosen to import yet.";
+    ? `Ready to upload ${plural(count, "photo")} (${formatBytes(going.reduce((sum, group) => sum + group.bytes, 0))})` +
+      `${preset ? ` to “${preset.name}”` : made ? `. ${plural(made, "new album")} will be made` : ""}.`
+    : "Nothing chosen to upload yet.";
   startButton.hidden = !groups.length;
   startButton.disabled = !count;
   folderButton.textContent = groups.length ? "Choose another folder" : "Choose folders";
-  photosButton.textContent = groups.length ? "Choose photos for another album" : "Choose photos";
-  folderButton.classList.toggle("button-secondary", groups.length > 0);
-  photosButton.classList.toggle("button-secondary", FOLDERS || groups.length > 0);
+  photosButton.textContent = groups.length ? (preset ? "Choose more photos" : "Choose photos for another album") : "Choose photos";
+  folderButton.classList.toggle("button-secondary", Boolean(preset) || groups.length > 0);
+  photosButton.classList.toggle("button-secondary", (FOLDERS && !preset) || groups.length > 0);
 }
 
 
@@ -320,4 +377,4 @@ startButton.addEventListener("click", async () => {
 });
 
 dialog.querySelectorAll("[data-cancel]").forEach(button => button.addEventListener("click", () => dialog.close()));
-dialog.addEventListener("close", () => { opening++; groups = []; list.replaceChildren(); });
+dialog.addEventListener("close", () => { opening++; groups = []; clearPreviews(); list.replaceChildren(); });

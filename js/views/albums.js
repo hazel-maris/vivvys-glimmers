@@ -105,7 +105,7 @@ async function showList(run) {
   heading.textContent = "Albums";
   body.innerHTML = `
     <div class="album-actions">
-      <button type="button" data-action="import">${iconSvg("plus")}<span>Import photos</span></button>
+      <button type="button" data-action="import">${iconSvg("plus")}<span>Bulk upload</span></button>
       <button type="button" class="button-secondary" data-action="create">New album</button>
     </div>
     <p class="list-note" data-paused hidden>Adding new photos is paused right now. Everything you've saved is still here.</p>
@@ -158,7 +158,7 @@ async function drawList() {
   els.more.hidden = matches.length <= visible.length;
   if (!visible.length) {
     els.grid.replaceChildren(albums.length ? message("Nothing found", "Try a different word.")
-      : message("No albums yet", "Import the albums from your phone, or make a new one."));
+      : message("No albums yet", "Bulk upload photos from your phone, or make a new album."));
     return;
   }
   els.grid.replaceChildren(...visible.map(album => {
@@ -273,12 +273,13 @@ async function showAlbum(id, run) {
     return;
   }
   if (run !== generation) return;
+  heading.textContent = album.name;
   open = { album, order: "newest", photos: [], missing: [], next: null, choosing: false, chosen: new Set() };
 
   body.innerHTML = `
     <a class="back-link" href="#/albums">‹ All albums</a>
     <div class="album-actions">
-      <button type="button" data-action="add">${iconSvg("plus")}<span>Add photos</span></button>
+      <button type="button" data-action="add">${iconSvg("plus")}<span>Bulk upload</span></button>
       <button type="button" class="toggle" data-action="choose" aria-pressed="false">Choose photos</button>
       <button type="button" class="button-secondary" data-action="rename">Rename</button>
       <button type="button" class="button-secondary" data-action="delete">Delete album</button>
@@ -377,7 +378,7 @@ function drawAlbum() {
   els.more.hidden = !mine.next;
   els.choose.disabled = !mine.photos.length;
   if (!mine.photos.length) {
-    els.grid.replaceChildren(message("This album is empty", "Tap “Add photos”, or open Photos and choose some to add here.", "photo"));
+    els.grid.replaceChildren(message("This album is empty", "Tap “Bulk upload”, or open Photos and choose some to add here.", "photo"));
     return;
   }
   drawTiles(els.grid, mine.photos, mine);

@@ -6,21 +6,34 @@ Your photos stay on your phone. This only saves a copy.
 
 ## Start with one small album
 
-1. Open **Albums** and tap **Import photos**.
+1. Open **Albums** and tap **Bulk upload**.
 2. Tap **Choose folders** and pick a folder, like *Pictures*. If your phone
    asks for permission, tap **Allow**.
-3. You'll see each folder and the album it will become. You can:
+3. You'll see the photos in each folder, and the album they'll go into. You can:
    - change the album's name
    - put it into an album you already have
-   - choose **Don't import these**
-4. Tap **Start importing ♡**.
+   - choose **Don't upload these**
+4. Tap **Start uploading ♡**.
+
+## Adding lots of photos to an album you already have
+
+1. Open the album and tap **Bulk upload**.
+2. Pick your photos. They all go into that album.
+3. Tap **Start uploading ♡**.
+
+## Keeping when and where photos were taken
+
+Vivvy's Glimmers saves the date and place from each photo. Under the little
+pictures it says whether it found them. Some phones remove the *place* first.
+If it says so, stop before uploading and ask for help: copying the photos to
+a computer with a cable and uploading from there keeps it.
 
 ## If your phone doesn't show folders
 
 1. Tap **Choose photos** and pick photos from *one* album.
 2. Type the album's name.
 3. Tap **Add more photos to this one** until the album is complete.
-4. Tap **Start importing ♡**.
+4. Tap **Start uploading ♡**.
 
 ## While it's working
 

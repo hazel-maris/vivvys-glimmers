@@ -62,9 +62,8 @@ aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions
   request asks Supabase, which is slower. Switching to asymmetric keys
   in Supabase (Settings → JWT Keys) fixes that.
 - New accounts may only allow 10 Lambda runs at once. That's enough.
-- Confirm the site's real address and put its **origin** (no path) in
-  `AppOrigins` in `samconfig.toml`. It's set to `https://hazel-maris.github.io`,
-  which is a guess from the repository name.
+- The site is `https://hazel-maris.github.io/vivvys-glimmers`, so `AppOrigins` in
+  `samconfig.toml` is `https://hazel-maris.github.io` (an origin has no path).
 
 **2. Test stack**
 
@@ -98,7 +97,7 @@ demo while imports are still paused. Then open imports: change
 `ImportsEnabled=false` to `true` in the `prod` section and deploy again.
 
 **4. Pilot.** Import two small albums. Compare the phone's counts with the
-"Details" in the import panel and with the albums. Save an original and
+"Details" in the upload panel and with the albums. Save an original and
 compare it with the phone's. Only then import the rest. Keep a separate
 backup of the originals: this is a copy, not the only one.
 
@@ -177,6 +176,7 @@ These need the real services or a real phone:
 - [ ] Real DynamoDB and API Gateway limits under a few thousand photos
 - [ ] Real Supabase sign-in tokens and older photos in albums
 - [ ] **Android Chrome:** does "Choose folders" return her folders and photo counts? How does it cope with a very large folder?
+- [ ] **Location on her phone.** Android often removes GPS before a website gets the photo. Choose one photo with a known place, once with "Choose photos" and once with "Choose folders", and read the line under the previews. If both say no place, upload from a computer over USB. Settle this **before** the big upload: a stripped copy and the original count as different photos, so uploading again makes duplicates
 - [ ] Android: photo picker, screen turning off, switching apps, mobile data
 - [ ] Safari: `tests/browser/` (existing tests), Save original, HEIC in the viewer
 - [ ] The production origin, how the site is published, and any CSP added in front of it. A CSP would need the API and bucket origins in `connect-src`, the bucket in `img-src`, `worker-src 'self'`, and a hash for the inline import map

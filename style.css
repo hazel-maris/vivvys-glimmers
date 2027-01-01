@@ -907,6 +907,16 @@ body.is-demo .app-header { flex-wrap: wrap; }
 .import-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; margin: 0; }
 .import-list dt { overflow-wrap: anywhere; }
 .import-list dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.preview-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.preview-grid:empty { display: none; }
+.preview-tile {
+  display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden;
+  border-radius: 8px; background: var(--lavender-soft); color: var(--ink-muted); font-size: .8rem; line-height: 1.25; text-align: center;
+}
+.preview-tile canvas { width: 100%; height: 100%; object-fit: cover; }
+.import-group.is-skipped .preview-grid { opacity: .5; }
+.import-problems li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: start; }
+.import-problems strong { display: block; color: var(--ink-muted); font-size: .85rem; font-weight: 400; }
 .import-problems { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; max-height: 50dvh; overflow-y: auto; overflow-wrap: anywhere; }
 
 @media (min-width: 768px) {

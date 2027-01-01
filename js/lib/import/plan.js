@@ -51,7 +51,8 @@ export function groupByFolder(files, { maxBytes } = {}) {
     if (!byPath.has(path)) byPath.set(path, []);
     byPath.get(path).push(file);
   }
-  const groups = [...byPath].sort(([a], [b]) => a.localeCompare(b)).map(([path, list]) => describeGroup(path, list, maxBytes));
+  const groups = [...byPath].sort(([a], [b]) => a.localeCompare(b)).map(([path, list]) => describeGroup(path, list, maxBytes))
+    .sort((a, b) => a.hidden - b.hidden); // hidden folders last
   nameGroups(groups);
   return { groups, loose, junk };
 }
@@ -97,7 +98,7 @@ export function groupNotes(group, groups, albums) {
 }
 
 const PROBLEM_TEXT = {
-  video: ["video (videos can't be imported)", "videos (videos can't be imported)"],
+  video: ["video (videos can't be uploaded)", "videos (videos can't be uploaded)"],
   unsupported_type: ["file that isn't a JPG, PNG, WEBP or HEIC photo", "files that aren't JPG, PNG, WEBP or HEIC photos"],
   empty_file: ["empty file", "empty files"],
   too_large: ["photo that's too large", "photos that are too large"]
@@ -108,7 +109,7 @@ export const describeProblems = problems => Object.entries(problems)
 // What went wrong with one photo, and what to do about it.
 const REASONS = {
   unsupported_type: "This isn't a JPG, PNG, WEBP or HEIC photo, so it can't be saved here.",
-  video: "Videos can't be imported. Videos can be added as YouTube links.",
+  video: "Videos can't be uploaded. Videos can be added as YouTube links.",
   empty_file: "This file is empty. Check that it opens on your phone.",
   too_large: "This photo is too large. Try saving a smaller copy.",
   not_an_image: "This file is damaged or isn't really a photo. Check that it opens on your phone.",

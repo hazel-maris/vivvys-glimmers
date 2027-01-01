@@ -96,7 +96,7 @@ try:
             page.click(f"#app-nav a[data-route={route}]")
 
         def finished(timeout=60000):
-            page.wait_for_function("/^Import finished/.test(document.querySelector('#import-panel h2').textContent)", timeout=timeout)
+            page.wait_for_function("/^Upload finished/.test(document.querySelector('#import-panel h2').textContent)", timeout=timeout)
 
         def counts():
             page.evaluate("document.querySelectorAll('#import-panel details').forEach(d => d.open = true)")
@@ -134,6 +134,11 @@ try:
         check("says what's left out", "1 video" in camera.inner_text())
         check("hidden folder is left out", cards.filter(has_text=".thumbnails").locator("select").input_value() == "skip")
         check("nothing uploaded before Start", control()["puts"] == 0)
+        page.wait_for_function("document.querySelectorAll('.import-group')[0].querySelectorAll('canvas').length >= 9")
+        check("shows the photos themselves, 12 at a time", camera.locator(".preview-tile").count() == 12 and "20 more" in camera.inner_text(), camera.inner_text())
+        check("no folder or file names to read", not camera.locator("h3.visually-hidden").count() == 0 and "IMG_" not in camera.inner_text())
+        page.wait_for_function("/Date found/.test(document.querySelectorAll('.import-group')[1].textContent)")
+        check("says whether date and place were found", "Date found" in text("[data-groups]"), text("[data-groups]")[:600])
         shot("03-import-review", False)
 
         # Name one the same as another, then put them together instead.
@@ -164,7 +169,7 @@ try:
         print("Interrupted, then carried on")
         page.on("dialog", lambda d: d.accept())
         page.reload()
-        page.wait_for_selector("text=An import isn't finished")
+        page.wait_for_selector("text=An upload isn't finished")
         saved_before = control()["puts"]
         shot("05-unfinished")
         control(slow=0)
@@ -180,7 +185,7 @@ try:
         stats = control()
         originals = [o for o in stats["objects"] if "/original." in o]
         # 43 pictures + 1 copy + HEIC + broken + video = 47 chosen
-        check("the count adds up", (c["Chosen"], c["Newly saved"], c["Already here"], c["Can't be imported"], c["Failed"], c["Still to do"]) == ("47", "44", "1", "1", "1", "0"), c)
+        check("the count adds up", (c["Chosen"], c["Newly saved"], c["Already here"], c["Can't be uploaded"], c["Failed"], c["Still to do"]) == ("47", "44", "1", "1", "1", "0"), c)
         check("nothing was uploaded twice", stats["puts"] <= 46 and len(originals) == 44, (stats["puts"], len(originals)))
         check("the broken file says what to do", "broken.jpg" in text("[data-problems]") and "damaged" in text("[data-problems]"))
         check("stored by album of origin", all(re.fullmatch(r"users/[0-9a-f-]{36}/albums/[0-9a-f-]{36}/photos/[0-9a-f-]{36}/original\.(jpg|heic|heif)", o) for o in originals))
@@ -302,6 +307,45 @@ try:
         page.wait_for_selector("[data-view=albums] .photo-tile.loaded")
         check("deleted older photo is gone from the album", "8 photos" in text("[data-view=albums] .list-count"), text("[data-view=albums] .list-count"))
 
+        print("Bulk upload from inside an album")
+        before = int(re.match(r"(\d+)", text("[data-view=albums] .list-count"))[1])
+        here = text("[data-view=albums] .view-heading")
+        located = [picture(tmp / f"inside/{i}.jpg", 300 + i, exif=True) for i in range(3)]
+        with page.expect_file_chooser() as fc:
+            page.click("[data-view=albums] [data-action=add]")
+        check("one tap goes straight to the photos", True)
+        fc.value.set_files(located[:2])
+        page.wait_for_selector("#import-dialog .preview-tile canvas")
+        check("the album is already decided", page.locator(".import-group select").count() == 0 and here in text("[data-summary]"), text("[data-summary]"))
+        with page.expect_file_chooser() as fc:
+            page.click("#import-dialog [data-photos]")
+        fc.value.set_files(located[2:])
+        page.wait_for_function("/Date found: 3 of 3. Place found: 3 of 3/.test(document.querySelector('[data-groups]').textContent)")
+        check("more photos join the same ones; dates and places found", page.locator(".import-group").count() == 1)
+        page.wait_for_timeout(200)
+        shot("15-inside-album")
+        page.click("[data-start]")
+        finished()
+        page.click("[data-dismiss]")
+        page.wait_for_function(f"/^{before + 3} photos/.test(document.querySelector('[data-view=albums] .list-count').textContent)")
+        check("they're in this album", True)
+        page.locator("[data-view=albums] .photo-tile").first.click()
+        page.wait_for_function("/2019/.test(document.getElementById('viewer-when').textContent) && /New Jersey/.test(document.getElementById('viewer-where').textContent)")
+        check("date and place came with them", True)
+        page.keyboard.press("Escape")
+        # A phone that removes the place but keeps the date.
+        stripped = tmp / "stripped.jpg"
+        tags = Image.Exif()
+        tags.get_ifd(0x8769)[0x9003] = "2020:02:02 10:00:00"
+        Image.new("RGB", (600, 400), "teal").save(stripped, exif=tags)
+        with page.expect_file_chooser() as fc:
+            page.click("[data-view=albums] [data-action=add]")
+        fc.value.set_files(stripped)
+        page.wait_for_selector("text=don't say where they were taken")
+        check("warns before uploading when the place is missing", True)
+        shot("16-no-place")
+        page.click("#import-dialog [data-cancel]")
+
         print("No folder information (the usual phone picker)")
         page.click("[data-view=albums] .back-link")
         page.click("[data-view=albums] [data-action=import]")
@@ -344,7 +388,7 @@ try:
         page.click("#import-panel [data-cancel]")
         check("cancel asks first", "stay saved" in text("#confirm-message"))
         page.click("[data-confirm-yes]")
-        page.wait_for_selector("#import-panel h2:text('Import cancelled')")
+        page.wait_for_selector("#import-panel h2:text('Upload cancelled')")
         c = counts()
         check("cancelled ones are counted", int(c["Cancelled"]) + int(c["Newly saved"]) == 12 and int(c["Newly saved"]) >= 2, c)
         control(slow=0)

@@ -7,6 +7,7 @@ import { plural } from "../collections.js";
 import { confirmDialog } from "../ui.js";
 import { cancelImport, currentImport, dismissImport, pauseImport, resumeImport, retryFailed, unfinishedImport } from "./manager.js";
 import { openImport } from "./dialog.js";
+import { previewTile } from "./previews.js";
 import { describeReason, formatBytes } from "./plan.js";
 
 const panel = document.getElementById("import-panel");
@@ -29,7 +30,7 @@ const STOPPED = {
   daily_limit: "That's the most that can be uploaded in one day. Please carry on tomorrow.",
   library_full: "The photo library is full, so the rest can't be added.",
   unauthorized: "You've been signed out. Sign in again to carry on.",
-  cancelled: "This import was cancelled."
+  cancelled: "This upload was cancelled."
 };
 
 let timer = null;
@@ -47,7 +48,7 @@ function rows(target, entries) {
 }
 const reconciliation = t => [
   ["Chosen", n(t.total)], ["Newly saved", n(t.saved)], ["Already here", n(t.present)],
-  ["Can't be imported", n(t.unsupported)], ["Failed", n(t.failed)],
+  ["Can't be uploaded", n(t.unsupported)], ["Failed", n(t.failed)],
   ...(t.cancelled ? [["Cancelled", n(t.cancelled)]] : []), ["Still to do", n(t.remaining)]
 ];
 const show = visible => Object.entries(buttons).forEach(([name, button]) => {
@@ -59,14 +60,24 @@ function speak(text) {
   if (text !== lastSpoken) { lastSpoken = text; live.textContent = text; }
 }
 
+// The panel redraws often: make each small picture once.
+const pictures = new WeakMap();
+function pictureOf(item) {
+  if (!pictures.has(item)) {
+    const blank = document.createElement("span");
+    pictures.set(item, item.file && !item.problem ? previewTile(item.file) : Object.assign(blank, { className: "preview-tile" }));
+  }
+  return pictures.get(item);
+}
+
 function draw() {
   const current = currentImport();
   const earlier = unfinishedImport();
   panel.hidden = !current && !earlier;
-  if (panel.hidden) { albums.replaceChildren(); problems.replaceChildren(); counts.replaceChildren(); lastSpoken = live.textContent = ""; return; }
+  if (panel.hidden) { albums.replaceChildren(); problems.replaceChildren(); counts.replaceChildren(); lastSpoken = live.textContent = line.textContent = tip.textContent = ""; heading.textContent = "Uploading photos"; bar.value = 0; show([]); return; }
 
   if (!current) {
-    heading.textContent = "An import isn't finished";
+    heading.textContent = "An upload isn't finished";
     line.textContent = `${n(earlier.saved + earlier.present)} of ${plural(earlier.total, "photo")} saved.`;
     tip.textContent = "Your browser needs you to choose the same folders or photos again. Saved ones won't be uploaded twice.";
     bar.hidden = false;
@@ -85,8 +96,8 @@ function draw() {
   const pausing = engine.running && !engine.going && engine.status === "paused";
   const percent = t.total ? Math.floor(((t.total - engine.remaining) / t.total) * 100) : 0;
 
-  heading.textContent = finished ? (engine.status === "cancelled" ? "Import cancelled" : t.failed ? "Import finished, with some problems" : "Import finished ♡")
-    : engine.going ? "Importing photos" : engine.status === "stopped" ? "Import stopped" : pausing ? "Pausing..." : "Import paused";
+  heading.textContent = finished ? (engine.status === "cancelled" ? "Upload cancelled" : t.failed ? "Upload finished, with some problems" : "Upload finished ♡")
+    : engine.going ? "Uploading photos" : engine.status === "stopped" ? "Upload stopped" : pausing ? "Pausing..." : "Upload paused";
   bar.hidden = finished;
   bar.max = t.bytes || 1;
   bar.value = Math.min(t.bytes, engine.bytesSent);
@@ -115,7 +126,9 @@ function draw() {
     const li = document.createElement("li");
     const name = document.createElement("strong");
     name.textContent = item.path ? `${item.path}/${item.name}` : item.name;
-    li.append(name, ` ${describeReason(item.reason)}`);
+    const words = document.createElement("span");
+    words.append(describeReason(item.reason), name);
+    li.append(pictureOf(item), words);
     return li;
   }));
   if (bad.length > 50) {
@@ -139,7 +152,7 @@ buttons.continue.addEventListener("click", () => openImport({ opener: buttons.co
 buttons.dismiss.addEventListener("click", async () => {
   const earlier = !currentImport() && unfinishedImport();
   if (earlier?.remaining && !await confirmDialog({
-    title: "Leave this import unfinished?",
+    title: "Leave this upload unfinished?",
     message: `${plural(earlier.remaining, "photo")} won't be uploaded. Everything already saved stays.`,
     confirmLabel: "Leave it", cancelLabel: "Go back", returnFocus: buttons.dismiss
   })) return;

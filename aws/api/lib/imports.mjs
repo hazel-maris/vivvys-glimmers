@@ -142,11 +142,11 @@ export function createImports({ db, s3, queue, limits, now }) {
         db.get(keys.hash(owner, wanted.sha256)),
         db.get(keys.meta(owner))
       ]);
-      if (!item) throw bad("unknown_item", "This photo isn't part of the import.");
+      if (!item) throw bad("unknown_item", "This photo isn't part of this upload.");
       // The same item again (a retry, or after reopening): already done.
       if (FINAL.has(item.state)) {
         if (item.sha256 === wanted.sha256) return { itemId, status: "saved", repeat: true, outcome: item.state };
-        throw bad("file_changed", "This file changed after it was imported. Start a new import to add the new version.");
+        throw bad("file_changed", "This file changed after it was uploaded. Start a new upload to add the new version.");
       }
       if (item.size !== wanted.size) throw bad("file_changed", "This file changed since it was chosen. Please choose it again.");
 
@@ -342,7 +342,7 @@ export function createImports({ db, s3, queue, limits, now }) {
 
       for (let attempt = 0; attempt < 6; attempt++) {
         const job = await activeJob(owner, jobId);
-        if (job.status === "cancelled") throw new HttpError(409, "cancelled", "This import was cancelled.");
+        if (job.status === "cancelled") throw new HttpError(409, "cancelled", "This upload was cancelled.");
         const have = new Map((await db.getMany([...wanted.keys()].map(id => keys.item(owner, jobId, id)))).map(i => [i.itemId, i]));
         const ops = [];
         const delta = { total: 0, bytesTotal: 0 };
@@ -371,7 +371,7 @@ export function createImports({ db, s3, queue, limits, now }) {
           } else result.push(publicItem(old));
         }
         if (!ops.length) return { items: result };
-        if ((job.total || 0) + delta.total > limits.maxJobItems) throw bad("too_many", "That's too many photos for one import. Please start another.");
+        if ((job.total || 0) + delta.total > limits.maxJobItems) throw bad("too_many", "That's too many photos for one upload. Please start another.");
         const names = Object.keys(delta).filter(name => delta[name]);
         ops.push({ Update: {
           Key: keys.job(owner, jobId),
@@ -394,7 +394,7 @@ export function createImports({ db, s3, queue, limits, now }) {
       const list = body.items;
       if (!Array.isArray(list) || !list.length || list.length > 10) throw bad("invalid_list", "Send 1 to 10 items.");
       const job = await activeJob(owner, jobId);
-      if (job.status === "cancelled") throw new HttpError(409, "cancelled", "This import was cancelled.");
+      if (job.status === "cancelled") throw new HttpError(409, "cancelled", "This upload was cancelled.");
       if (!await spend(owner, `M${iso().slice(0, 16)}`, 3600000, list.length, 0, { count: limits.maxReservesPerMinute })) {
         throw new HttpError(429, "slow_down", "Going a little too fast. Trying again shortly.");
       }
