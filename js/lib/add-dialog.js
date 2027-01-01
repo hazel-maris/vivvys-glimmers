@@ -5,6 +5,9 @@
 import { db } from "../supabase.js";
 import { setBusy, toast, openDialog } from "./ui.js";
 import { PHOTO_ACCEPT, uploadPhotos } from "./upload.js";
+import { awsReady, awsState } from "./aws/api.js";
+import { quickUpload } from "./import/manager.js";
+import { IMPORT_ACCEPT } from "./import/plan.js";
 import { emit } from "./events.js";
 import { parseYouTubeLink, thumbnailUrl, videoTitle } from "./youtube.js";
 import { fetchVideoInfo } from "./youtube-info.js";
@@ -44,6 +47,9 @@ let uploading = false;
 let pickerOpener = null;
 
 photoInput.accept = PHOTO_ACCEPT;
+// Where new photos go: AWS once it's set up (originals kept exactly as they
+// are). Supabase is only used before that, and by the public demo.
+const usesAws = () => awsState() !== "off";
 
 export function initAddDialog({ currentUser }) {
   getUser = currentUser;
@@ -113,6 +119,7 @@ export function openAddVideo(opener) {
 // so phones allow the picker to open.
 export function openPhotoPicker(opener) {
   resetAddDialog();
+  photoInput.accept = usesAws() ? IMPORT_ACCEPT : PHOTO_ACCEPT;
   pickerOpener = opener;
   photoInput.click();
 }
@@ -148,6 +155,7 @@ document.getElementById("choose-video").addEventListener("click", () => {
 });
 
 document.getElementById("choose-photos").addEventListener("click", () => {
+  photoInput.accept = usesAws() ? IMPORT_ACCEPT : PHOTO_ACCEPT;
   pickerOpener = null;
   photoInput.click();
 });
@@ -187,19 +195,38 @@ photoInput.addEventListener("change", async () => {
   photoDoneButton.hidden = true;
   photoProgress.focus();
 
-  const result = await uploadPhotos(files, user.id, {
-    onProgress: ({ index, total }) => {
-      photoProgress.textContent = total === 1
-        ? "Saving your photo..."
-        : `Saving photo ${index + 1} of ${total}...`;
+  await awsReady();
+  const say = (index, total) => {
+    photoProgress.textContent = total === 1 ? "Saving your photo..." : `Saving photo ${index + 1} of ${total}...`;
+  };
+  say(0, files.length);
+  let result;
+  let already = 0;
+  if (usesAws()) {
+    try {
+      const out = await quickUpload(files, { onProgress: ({ done, total }) => say(Math.min(done, total - 1), total) });
+      already = out.present;
+      result = { saved: Array(out.saved), failed: out.failed, firstFailure: out.firstFailure };
+    } catch (error) {
+      result = { saved: [], failed: files.length, firstFailure: error.message };
     }
-  });
+  } else {
+    result = await uploadPhotos(files, user.id, { onProgress: ({ index, total }) => say(index, total) });
+  }
+  // Signed out while saving: the dialog is already closed and cleared.
+  if (getUser() !== user) return setUploading(false);
 
   setUploading(false);
   photoInput.value = "";
 
   const saved = result.saved.length;
-  if (result.failed === 0) {
+  if (already) {
+    photoProgress.textContent = [
+      saved ? `${saved} saved.` : "",
+      `${already === 1 ? "1 photo was" : `${already} photos were`} already here ♡`,
+      result.failed ? `${result.failed} couldn't be saved. ${result.firstFailure}` : ""
+    ].filter(Boolean).join(" ");
+  } else if (result.failed === 0) {
     photoProgress.textContent = saved === 1
       ? "Your photo was saved! ♡"
       : `${saved} photos were saved! ♡`;
@@ -211,7 +238,7 @@ photoInput.addEventListener("change", async () => {
   photoDoneButton.hidden = false;
   photoDoneButton.focus();
 
-  if (saved) emit("photos-changed", { source: "add", saved: result.saved });
+  if (saved) emit("photos-changed", { source: "add" });
 });
 
 

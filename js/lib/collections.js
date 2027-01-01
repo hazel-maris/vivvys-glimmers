@@ -87,7 +87,7 @@ export function formatDay(iso, locale = undefined, timeZone = undefined) {
 
 // "1 glimmer", "3 glimmers"
 export function plural(count, one, many = `${one}s`) {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
 // Trim, and turn an empty string into null (for optional fields).

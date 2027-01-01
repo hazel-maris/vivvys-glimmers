@@ -39,7 +39,11 @@ const addedText = document.getElementById("viewer-added");
 const whenWhere = createWhenWhereFields({ mode: "single" });
 document.getElementById("viewer-when-where").append(whenWhere.el);
 
-let gallery = null;  // { items, index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor }
+const originalButton = document.getElementById("viewer-original");
+
+// { items, index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor }, and for
+// long lists: total() and loadMore(), which adds the next page of photos.
+let gallery = null;
 let showToken = 0;
 
 
@@ -69,10 +73,15 @@ export function openViewer({ src, alt = "An enlarged memory", returnFocus }) {
 }
 
 export function openGallery({
-  items, index = 0, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor
+  items, index = 0, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor,
+  resolveOriginal, total, loadMore, hasMore = false
 }) {
   if (!items?.length) return;
-  gallery = { items: [...items], index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor };
+  gallery = {
+    items: [...items], index, resolveUrl, onFavorite, onSaveDetails, onDelete, returnFocusFor,
+    resolveOriginal, loadMore, hasMore,
+    count() { return Math.max(this.items.length, total && this.hasMore ? total() : 0); }
+  };
   setGalleryControls(true);
   deleteButton.hidden = !onDelete;
   document.body.classList.add("photo-viewer-open");
@@ -124,8 +133,9 @@ function describe(item, index, total) {
 
 async function showItem(index) {
   if (!gallery) return;
-  const total = gallery.items.length;
-  gallery.index = (index + total) % total;
+  const loaded = gallery.items.length;
+  const total = gallery.count();
+  gallery.index = (index + loaded) % loaded;
   const item = gallery.items[gallery.index];
   const token = ++showToken;
 
@@ -133,7 +143,8 @@ async function showItem(index) {
   viewerStatus.textContent = "";
   renderInfo();
   counter.textContent = `${gallery.index + 1} of ${total}`;
-  prevButton.disabled = total < 2;
+  // Going back from the first photo wraps to the last, once it's loaded.
+  prevButton.disabled = total < 2 || (gallery.index === 0 && gallery.hasMore);
   nextButton.disabled = total < 2;
 
   image.hidden = true;
@@ -160,12 +171,14 @@ async function showItem(index) {
   };
   image.onerror = () => {
     if (token !== showToken) return;
-    loading.textContent = "Couldn't display this photo.";
+    loading.textContent = item.thumb === "unsupported"
+      ? "This photo is safely saved, but this browser can't show HEIC photos. “Save original” gets the photo itself."
+      : "Couldn't display this photo.";
   };
   image.alt = describe(item, gallery.index, total);
   image.src = src;
 
-  preload(gallery.index + 1);
+  if (gallery.index + 1 < gallery.items.length || !gallery.hasMore) preload(gallery.index + 1);
 }
 
 // Warm up the next picture so Next feels instant.
@@ -206,11 +219,51 @@ function renderInfo() {
   favoriteButton.querySelector("span").textContent =
     item.is_favorite ? "Favorite" : "Add to favorites";
   editButton.textContent = "Edit details";
+  originalButton.hidden = !gallery.resolveOriginal || !String(item.id).startsWith("aws:");
 }
 
-export function step(delta) {
-  if (gallery && gallery.items.length > 1) showItem(gallery.index + delta);
+let stepping = false;
+export async function step(delta) {
+  if (!gallery || stepping || gallery.count() < 2) return;
+  const mine = gallery;
+  const target = mine.index + delta;
+  if (target < 0 && mine.hasMore) return;
+  if (target >= mine.items.length && mine.hasMore) {
+    stepping = true;
+    viewerStatus.textContent = "Loading more photos...";
+    try {
+      const { items, more } = await mine.loadMore();
+      const have = new Set(mine.items.map(item => item.id));
+      mine.items.push(...items.filter(item => !have.has(item.id)));
+      mine.hasMore = more;
+    } catch (error) {
+      console.error("Viewer paging error:", error);
+      if (mine === gallery) viewerStatus.textContent = "Couldn't load more photos. Please try again.";
+      return;
+    } finally { stepping = false; }
+    if (mine !== gallery) return;
+  }
+  showItem(target);
 }
+
+// Save the untouched original (asked for only when wanted).
+originalButton.addEventListener("click", async () => {
+  const mine = gallery;
+  originalButton.disabled = true;
+  viewerStatus.textContent = "";
+  const url = await mine.resolveOriginal(mine.items[mine.index]).catch(() => null);
+  originalButton.disabled = false;
+  if (mine !== gallery) return;
+  if (!url) { viewerStatus.textContent = "Couldn't get the original. Please try again."; return; }
+  const link = document.createElement("a");
+  link.href = url;
+  link.rel = "noopener noreferrer";
+  link.referrerPolicy = "no-referrer";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  viewerStatus.textContent = "Saving the original to your device...";
+});
 
 prevButton.addEventListener("click", () => step(-1));
 nextButton.addEventListener("click", () => step(1));
@@ -312,7 +365,7 @@ form.addEventListener("submit", async event => {
   }
   closeForm();
   renderInfo();
-  image.alt = describe(item, gallery.index, gallery.items.length);
+  image.alt = describe(item, gallery.index, gallery.count());
   editButton.focus();
 });
 

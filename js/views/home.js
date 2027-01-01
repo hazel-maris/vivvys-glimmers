@@ -5,7 +5,8 @@
 import { db } from "../supabase.js";
 import { pickDaily, pickRandom, ShuffleQueue } from "../lib/random.js";
 import { openViewer } from "../lib/viewer.js";
-import { signedUrl } from "../lib/photo-urls.js";
+import { fromAws, listLegacy, pictureUrl } from "../lib/photo-provider.js";
+import { api, awsInfo, awsReady } from "../lib/aws/api.js";
 import { on } from "../lib/events.js";
 import { openAddVideo } from "../lib/add-dialog.js";
 import { watchUrl, thumbnailUrl, videoTitle } from "../lib/youtube.js";
@@ -44,6 +45,7 @@ const videoKey = userId => `vivvy-daily-video-${userId}`;
 
 const glimmers = new ShuffleQueue();
 const photos = new ShuffleQueue();
+let newerCount = 0; // photos kept in AWS: picked by the server, never all listed here
 let dailyGlimmerId = null;
 let user = null;
 let loaded = false;
@@ -125,7 +127,7 @@ async function showPhoto(item) {
 
   let url = null;
   try {
-    url = await signedUrl(item.storage_path);
+    url = await pictureUrl(item);
   } catch (error) {
     console.error("Photo display error:", error);
   }
@@ -156,27 +158,31 @@ async function showPhoto(item) {
 
 async function loadPhotos({ preserveCurrent = false } = {}) {
   const run = generation;
-  const { data, error } = await db
-    .from("photos")
-    .select("id, storage_path")
-    .order("id");
-
-  if (run !== generation) return;
-
-  if (error) {
+  let data = [];
+  let failed = false;
+  try {
+    [data] = await Promise.all([listLegacy("id, storage_path, created_at"), awsReady()]);
+  } catch (error) {
     console.error("Photo load error:", error);
+    await awsReady();
+    failed = true;
+  }
+  if (run !== generation) return;
+  newerCount = awsInfo()?.photoCount || 0;
+
+  if (failed && !newerCount) {
     hidePhoto("Couldn't load your memories.");
     return;
   }
 
-  if (!data?.length) {
+  if (!data.length && !newerCount) {
     photos.reset();
     hidePhoto("Your happy memories will appear here ♡");
     nextPhotoButton.hidden = true;
     return;
   }
 
-  nextPhotoButton.hidden = data.length < 2;
+  nextPhotoButton.hidden = data.length + newerCount < 2;
 
   // After adding or deleting photos, keep the one on screen if it's still there.
   const current = preserveCurrent ? data.find(item => item.id === photos.currentId) : null;
@@ -185,16 +191,37 @@ async function loadPhotos({ preserveCurrent = false } = {}) {
     return;
   }
 
-  const shown = pickRandom(data, { avoidId: lastPhoto() });
-  photos.setItems(data, { currentId: shown.id });
+  photos.setItems(data);
+  const newer = await maybeNewer(lastPhoto());
+  if (run !== generation) return;
+  const shown = newer || pickRandom(data, { avoidId: lastPhoto() });
+  if (!shown) return hidePhoto("Couldn't load your memories.");
+  photos.currentId = shown.id;
+  photos.queue = photos.queue.filter(id => id !== shown.id);
   await showPhoto(shown);
 }
 
+// Choose fairly between the two places: with 100 older and 900 newer
+// photos, nine picks in ten come from the newer ones.
+async function maybeNewer(avoid) {
+  const older = photos.items.length;
+  if (!newerCount || Math.random() * (older + newerCount) < older) return null;
+  try {
+    const { photo } = await api.randomPhoto(avoid?.startsWith("aws:") ? avoid.slice(4) : undefined);
+    return photo && fromAws(photo);
+  } catch (error) {
+    console.warn("Random photo:", error.code);
+    return null;
+  }
+}
+
 nextPhotoButton.addEventListener("click", async () => {
-  const next = photos.next();
-  if (!next) return;
+  const run = generation;
   nextPhotoButton.disabled = true;
-  await showPhoto(next);
+  const next = await maybeNewer(photos.currentId) || photos.next() ||
+    photos.items.find(item => item.id !== photos.currentId);
+  if (run !== generation) return;
+  if (next) await showPhoto(next);
   nextPhotoButton.disabled = false;
 });
 
@@ -294,6 +321,7 @@ export const homeView = {
     user = null;
     glimmers.reset();
     photos.reset();
+    newerCount = 0;
     dailyGlimmerId = null;
     glimmerHeading.textContent = "Today's Glimmer";
     glimmerText.textContent = "";

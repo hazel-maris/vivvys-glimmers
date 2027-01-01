@@ -1,0 +1,326 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Vivvy's Glimmers - albums, photo storage and bulk import (one isolated stack per environment).
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [test, prod]
+  AppOrigins:
+    Type: CommaDelimitedList
+    Description: Exact web origins allowed to use the API and upload, e.g. https://example.github.io (no path, no trailing slash).
+  SupabaseUrl:
+    Type: String
+    AllowedPattern: "https://[a-z0-9]+\\.supabase\\.co"
+  SupabasePublishableKey:
+    Type: String
+    Description: The public browser key (sb_publishable_...). Never the service-role key.
+    AllowedPattern: "sb_publishable_[A-Za-z0-9_-]+"
+  ImportsEnabled:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: The feature flag. "false" pauses new photos; saved photos and albums keep working.
+  MaxPhotoMB: { Type: Number, Default: 100, MaxValue: 500 }
+  MaxLibraryGB: { Type: Number, Default: 200 }
+  MaxDailyGB: { Type: Number, Default: 100 }
+  MaxDailyUploads: { Type: Number, Default: 20000 }
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional. Gets an email when thumbnails or the API keep failing, and for the budget.
+  MonthlyBudgetUSD: { Type: Number, Default: 10 }
+
+Conditions:
+  IsProd: !Equals [!Ref Environment, prod]
+  HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Architectures: [x86_64]
+    Tags: { app: vivvys-glimmers, environment: !Ref Environment }
+
+Resources:
+  # ---------------------------------------------------------- Photos (private)
+  PhotoBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      # No BucketName: CloudFormation makes a unique one (see the PhotoBucketName output).
+      PublicAccessBlockConfiguration:
+        { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          # Deleted photos can be rescued by an administrator for 30 days.
+          - { Id: expire-deleted, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 30 }, ExpiredObjectDeleteMarker: true }
+          - { Id: stray-multipart, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 } }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref AppOrigins
+            AllowedMethods: [GET, PUT]
+            AllowedHeaders: [content-type, if-none-match, x-amz-checksum-sha256]
+            MaxAge: 3600
+      Tags: [{ Key: app, Value: vivvys-glimmers }, { Key: environment, Value: !Ref Environment }]
+
+  PhotoBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref PhotoBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt PhotoBucket.Arn, !Sub "${PhotoBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # ---------------------------------------------------------- Records
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [IsProd, true, false]
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      SSESpecification: { SSEEnabled: false } # AWS-owned key: encrypted, no extra charge
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: g1pk, AttributeType: S }
+        - { AttributeName: g1sk, AttributeType: S }
+        - { AttributeName: g2pk, AttributeType: S }
+        - { AttributeName: g2sk, AttributeType: S }
+        - { AttributeName: g3pk, AttributeType: S }
+        - { AttributeName: g3sk, AttributeType: S }
+        - { AttributeName: g4pk, AttributeType: S }
+        - { AttributeName: g4sk, AttributeType: S }
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+      GlobalSecondaryIndexes:
+        - IndexName: g1
+          KeySchema: [{ AttributeName: g1pk, KeyType: HASH }, { AttributeName: g1sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+        - IndexName: g2
+          KeySchema: [{ AttributeName: g2pk, KeyType: HASH }, { AttributeName: g2sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+        - IndexName: g3
+          KeySchema: [{ AttributeName: g3pk, KeyType: HASH }, { AttributeName: g3sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+        - IndexName: g4
+          KeySchema: [{ AttributeName: g4pk, KeyType: HASH }, { AttributeName: g4sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+
+  # ---------------------------------------------------------- Thumbnail queue
+  ThumbDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true }
+  ThumbQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 720
+      SqsManagedSseEnabled: true
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt ThumbDeadLetters.Arn, maxReceiveCount: 3 }
+
+  # ---------------------------------------------------------- API
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: !Ref AppOrigins
+        AllowMethods: [GET, POST, PATCH, DELETE]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 3600
+      DefaultRouteSettings: { ThrottlingBurstLimit: 60, ThrottlingRateLimit: 30 }
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: api/
+      Handler: index.handler
+      MemorySize: 1024
+      Timeout: 28
+      LoggingConfig: { LogGroup: !Ref ApiLogs }
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+          BUCKET: !Ref PhotoBucket
+          THUMB_QUEUE_URL: !Ref ThumbQueue
+          SUPABASE_URL: !Ref SupabaseUrl
+          SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey
+          IMPORTS_ENABLED: !Ref ImportsEnabled
+          MAX_PHOTO_MB: !Ref MaxPhotoMB
+          MAX_LIBRARY_GB: !Ref MaxLibraryGB
+          MAX_DAILY_GB: !Ref MaxDailyGB
+          MAX_DAILY_UPLOADS: !Ref MaxDailyUploads
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:ConditionCheckItem]
+              Resource: [!GetAtt Table.Arn, !Sub "${Table.Arn}/index/*"]
+            - Effect: Allow # upload links can only ever be for originals
+              Action: s3:PutObject
+              Resource: !Sub "${PhotoBucket.Arn}/users/*/photos/*/original.*"
+            - Effect: Allow
+              Action: [s3:GetObject, s3:DeleteObject]
+              Resource: !Sub "${PhotoBucket.Arn}/users/*"
+            - Effect: Allow # so a missing file reads as "missing", not "forbidden"
+              Action: s3:ListBucket
+              Resource: !GetAtt PhotoBucket.Arn
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt ThumbQueue.Arn
+      Events:
+        Everything:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: "/{proxy+}", Method: ANY }
+
+  SweeperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: api/
+      Handler: index.sweeper
+      MemorySize: 512
+      Timeout: 300
+      LoggingConfig: { LogGroup: !Ref ApiLogs }
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+          BUCKET: !Ref PhotoBucket
+          THUMB_QUEUE_URL: !Ref ThumbQueue
+          SUPABASE_URL: !Ref SupabaseUrl
+          SUPABASE_PUBLISHABLE_KEY: !Ref SupabasePublishableKey
+          IMPORTS_ENABLED: !Ref ImportsEnabled
+          MAX_PHOTO_MB: !Ref MaxPhotoMB
+          MAX_LIBRARY_GB: !Ref MaxLibraryGB
+          MAX_DAILY_GB: !Ref MaxDailyGB
+          MAX_DAILY_UPLOADS: !Ref MaxDailyUploads
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:ConditionCheckItem]
+              Resource: [!GetAtt Table.Arn, !Sub "${Table.Arn}/index/*"]
+            - Effect: Allow # upload links can only ever be for originals
+              Action: s3:PutObject
+              Resource: !Sub "${PhotoBucket.Arn}/users/*/photos/*/original.*"
+            - Effect: Allow
+              Action: [s3:GetObject, s3:DeleteObject]
+              Resource: !Sub "${PhotoBucket.Arn}/users/*"
+            - Effect: Allow # so a missing file reads as "missing", not "forbidden"
+              Action: s3:ListBucket
+              Resource: !GetAtt PhotoBucket.Arn
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt ThumbQueue.Arn
+      Events:
+        Hourly:
+          Type: ScheduleV2
+          Properties: { ScheduleExpression: rate(1 hour), RetryPolicy: { MaximumRetryAttempts: 1 } }
+
+  ThumbnailFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      CodeUri: worker/
+      Handler: index.handler
+      MemorySize: 2048
+      Timeout: 120
+      LoggingConfig: { LogGroup: !Ref WorkerLogs }
+      Environment: { Variables: { TABLE: !Ref Table, BUCKET: !Ref PhotoBucket } }
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+              Resource: !GetAtt Table.Arn
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${PhotoBucket.Arn}/users/*/photos/*/original.*"
+            - Effect: Allow # can't touch an original
+              Action: [s3:PutObject, s3:DeleteObject]
+              Resource:
+                - !Sub "${PhotoBucket.Arn}/users/*/photos/*/thumb.webp"
+                - !Sub "${PhotoBucket.Arn}/users/*/photos/*/preview.webp"
+      Events:
+        Saved:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ThumbQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig: { MaximumConcurrency: 4 }
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 30 }
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 30 }
+
+  # ---------------------------------------------------------- Watching over it
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasEmail
+    Properties: { Subscription: [{ Endpoint: !Ref AlarmEmail, Protocol: email }] }
+  ThumbAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasEmail
+    Properties:
+      AlarmDescription: Some thumbnails couldn't be made.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt ThumbDeadLetters.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  ApiAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasEmail
+    Properties:
+      AlarmDescription: The photo API keeps failing.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{ Name: ApiId, Value: !Ref Api }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasEmail
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUSD, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
+
+Outputs:
+  ApiUrl:
+    Description: Goes into js/lib/aws/config.js
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
+  PhotoBucketName: { Value: !Ref PhotoBucket }
+  TableName: { Value: !Ref Table }
+  ThumbnailDeadLetterQueue: { Value: !Ref ThumbDeadLetters }

@@ -5,17 +5,20 @@
 // of older photos for the date and place they were taken.
 // ============================================================
 
-import { db } from "../supabase.js";
-import { filterPhotos, visibleCount, formatDay, plural } from "../lib/collections.js";
+import { filterPhotos, plural } from "../lib/collections.js";
 import { stateMessage, iconSvg, toast, openDialog, setBusy } from "../lib/ui.js";
-import { signedUrls, signedUrl } from "../lib/photo-urls.js";
+import {
+  deletePhoto as deleteEverywhere, fromAws, listLegacy, originalUrl, pictureUrl, refOf, saveDetails, saveFavorite, savePhotoMeta
+} from "../lib/photo-provider.js";
+import { createMergedPager } from "../lib/photo-merge.js";
+import { drawTiles, fillTiles } from "../lib/photo-tiles.js";
+import { api, awsInfo, awsReady, awsState } from "../lib/aws/api.js";
+import { chooseAlbum } from "../lib/album-picker.js";
 import { openGallery } from "../lib/viewer.js";
 import { openPhotoPicker } from "../lib/add-dialog.js";
 import { emit, on } from "../lib/events.js";
-import { PHOTO_BUCKET } from "../config.js";
-import { metaOf, saveMeta, needsCheck, backfillMany, METADATA_COLUMNS } from "../lib/metadata.js";
+import { needsCheck, backfillMany } from "../lib/metadata.js";
 import { createWhenWhereFields } from "../lib/when-where.js";
-import { formatTaken } from "../lib/memory-dates.js";
 
 export const PAGE_SIZE = 24;
 
@@ -29,9 +32,9 @@ const ORDERS = [
 const root = document.querySelector('[data-view="photos"]');
 const body = root.querySelector(".view-body");
 
-let photos = [];
+let photos = [];  // every older photo's record (Supabase), newest added first
+let pager = null; // older and newer photos together, a page at a time
 let state = { order: "newest", favoritesOnly: false };
-let pages = 1;
 let loaded = false;
 let loading = false;
 let generation = 0;
@@ -79,6 +82,7 @@ function build() {
       </div>
     </section>
 
+    <p class="list-note" data-part-note hidden>Some photos can't be reached right now. They're safe: please try again in a little while.</p>
     <p class="list-count" role="status" aria-live="polite"></p>
     <p class="list-note" data-taken-note hidden></p>
     <ul class="photo-grid" role="list"></ul>
@@ -88,6 +92,7 @@ function build() {
 
     <div class="choose-bar" data-choose-bar hidden>
       <p class="choose-count" role="status" aria-live="polite" data-choose-count>0 chosen</p>
+      <button type="button" data-action="album" hidden disabled>Add to album</button>
       <button type="button" data-action="bulk-edit" disabled>Set date &amp; place</button>
       <button type="button" class="button-secondary" data-action="choose-done">Done</button>
     </div>`;
@@ -96,6 +101,7 @@ function build() {
   els = {
     count: q(".list-count"),
     takenNote: q("[data-taken-note]"),
+    partNote: q("[data-part-note]"),
     grid: q(".photo-grid"),
     more: q('[data-action="more"]'),
     favorites: q('[data-action="favorites"]'),
@@ -108,7 +114,8 @@ function build() {
     stopButton: q('[data-action="stop"]'),
     chooseBar: q("[data-choose-bar]"),
     chooseCount: q("[data-choose-count]"),
-    bulkButton: q('[data-action="bulk-edit"]')
+    bulkButton: q('[data-action="bulk-edit"]'),
+    albumButton: q('[data-action="album"]')
   };
 
   els.add.addEventListener("click", () => openPhotoPicker(els.add));
@@ -118,16 +125,14 @@ function build() {
       state.order = button.dataset.order;
       body.querySelectorAll("[data-order]").forEach(b =>
         b.setAttribute("aria-pressed", String(b === button)));
-      pages = 1;
-      render();
+      restart();
     });
   });
 
   els.favorites.addEventListener("click", () => {
     state.favoritesOnly = !state.favoritesOnly;
     els.favorites.setAttribute("aria-pressed", String(state.favoritesOnly));
-    pages = 1;
-    render();
+    restart();
   });
 
   els.choose.addEventListener("click", () => setChoosing(!choosing));
@@ -136,10 +141,20 @@ function build() {
     els.choose.focus();
   });
   els.bulkButton.addEventListener("click", openBulkEdit);
+  els.albumButton.addEventListener("click", addToAlbum);
 
-  els.more.addEventListener("click", () => {
-    const firstNew = visibleCount(filterPhotos(photos, state).length, PAGE_SIZE, pages);
-    pages++;
+  els.more.addEventListener("click", async () => {
+    const firstNew = shownPhotos().length;
+    const mine = pager;
+    setBusy(els.more, true, "Loading...");
+    try {
+      await mine.more(PAGE_SIZE);
+    } catch (error) {
+      console.error("Photo page error:", error);
+      toast("Couldn't load more photos. Please try again.", { tone: "error" });
+    }
+    if (!els || mine !== pager) return;
+    setBusy(els.more, false);
     render();
     els.grid.children[firstNew]?.querySelector("button")?.focus();
   });
@@ -164,25 +179,23 @@ function build() {
 // Loading
 // ------------------------------------------------------------
 
-async function load() {
+async function load({ keep = PAGE_SIZE } = {}) {
   const run = ++generation;
   loading = true;
-  if (!photos.length) {
+  if (!pager) {
     els.count.textContent = "";
     els.more.hidden = true;
     els.grid.replaceChildren(listItem(stateMessage({ title: "Loading your photos...", icon: "photo" })));
   }
 
-  const { data, error } = await db
-    .from("photos")
-    .select(`id, storage_path, created_at, title, description, is_favorite, photo_metadata(${METADATA_COLUMNS})`)
-    .order("created_at", { ascending: false });
-
+  const [older] = await Promise.allSettled([listLegacy(), awsReady()]);
   if (run !== generation) return;
   loading = false;
 
-  if (error) {
-    console.error("Photo list error:", error);
+  // Show whichever side can be reached.
+  const reachable = older.status === "fulfilled";
+  if (!reachable) console.error("Photo list error:", older.reason);
+  if (!reachable && awsState() !== "ready") {
     els.count.textContent = "";
     els.grid.replaceChildren(listItem(stateMessage({
       title: "Couldn't load your photos",
@@ -191,14 +204,46 @@ async function load() {
     })));
     return;
   }
-
-  photos = (data || []).map(row => {
-    const { photo_metadata: _, ...photo } = row;
-    return { ...photo, meta: metaOf(row) };
-  });
+  els.partNote.hidden = reachable && awsState() !== "error";
+  photos = reachable ? older.value : [];
   loaded = true;
-  render();
+  await restart(keep);
   renderCheckCard();
+}
+
+// Start the list again in the current order.
+async function restart(count = PAGE_SIZE) {
+  if (!loaded || !els) return;
+  const run = generation;
+  const { order, favoritesOnly } = state;
+  const mine = createMergedPager({
+    order,
+    legacy: filterPhotos(photos, state),
+    fetchPage: awsState() !== "ready" ? null : async cursor => {
+      const page = await api.photos({ order, favorites: favoritesOnly ? 1 : undefined, cursor, limit: PAGE_SIZE });
+      return { photos: page.photos.map(fromAws), next: page.next };
+    }
+  });
+  pager = mine;
+  try {
+    await mine.more(count);
+  } catch (error) {
+    if (run !== generation || mine !== pager) return;
+    console.error("Photo list error:", error.code || error);
+    els.partNote.hidden = false;
+  }
+  if (run === generation && mine === pager) render();
+}
+
+const shownPhotos = () => (pager ? filterPhotos(pager.items, state) : []);
+const totalPhotos = () => photos.length + (awsInfo()?.photoCount || 0);
+function totalShown() {
+  const shown = shownPhotos().length;
+  if (!pager?.hasMore) return shown;
+  const all = state.favoritesOnly
+    ? photos.filter(photo => photo.is_favorite).length + (awsInfo()?.favoriteCount || 0)
+    : totalPhotos();
+  return Math.max(all, shown + 1);
 }
 
 function listItem(child) {
@@ -213,136 +258,60 @@ function listItem(child) {
 // Drawing the grid
 // ------------------------------------------------------------
 
-function labelFor(photo) {
-  const parts = [photo.title || "Photo"];
-  const taken = formatTaken(photo.meta);
-  if (taken) parts.push(`taken ${taken}`);
-  else {
-    const day = formatDay(photo.created_at);
-    if (day) parts.push(`added ${day}`);
-  }
-  return parts.join(", ");
-}
-
 async function render() {
-  if (!els || loading) return;
+  if (!els || loading || !pager) return;
   const run = generation;
-  const shown = filterPhotos(photos, state);
-  const count = visibleCount(shown.length, PAGE_SIZE, pages);
-  const visible = shown.slice(0, count);
+  const mine = pager;
+  const visible = shownPhotos();
+  const total = totalShown();
 
-  if (!photos.length) {
-    els.count.textContent = "";
+  if (!visible.length) {
     els.more.hidden = true;
     els.takenNote.hidden = true;
-    els.grid.replaceChildren(listItem(stateMessage({
-      title: "No photos yet",
-      message: "Tap “Add photos” to choose one photo or lots at once.",
-      icon: "photo"
-    })));
-    return;
-  }
-
-  if (!shown.length) {
-    els.count.textContent = "No favorites yet.";
-    els.more.hidden = true;
-    els.takenNote.hidden = true;
-    els.grid.replaceChildren(listItem(stateMessage({
-      title: "No favorites yet",
-      message: "Open a photo and tap the heart to make it a favorite.",
-      icon: "heart"
-    })));
+    els.count.textContent = state.favoritesOnly && totalPhotos() ? "No favorites yet." : "";
+    els.grid.replaceChildren(listItem(state.favoritesOnly && totalPhotos()
+      ? stateMessage({
+        title: "No favorites yet",
+        message: "Open a photo and tap the heart to make it a favorite.",
+        icon: "heart"
+      })
+      : stateMessage({
+        title: "No photos yet",
+        message: "Tap “Add photos” to choose one photo or lots at once.",
+        icon: "photo"
+      })));
     return;
   }
 
   els.count.textContent = state.favoritesOnly
-    ? `${plural(shown.length, "favorite photo")} of ${photos.length}`
-    : plural(shown.length, "photo");
+    ? `${plural(total, "favorite photo")} of ${totalPhotos().toLocaleString()}`
+    : plural(total, "photo");
 
   // Be clear that undated photos are at the end, not mixed in by upload date.
   if (state.order.startsWith("taken-")) {
-    const undated = shown.filter(photo => !photo.meta?.taken_local).length;
-    els.takenNote.hidden = undated === 0;
-    els.takenNote.textContent = undated === shown.length
-      ? "None of these photos has a known date yet, so they're shown newest added first."
-      : `${plural(undated, "photo")} with no known date ${undated === 1 ? "is" : "are"} at the end.`;
+    const undated = visible.filter(photo => !photo.meta?.taken_local).length;
+    els.takenNote.hidden = undated === 0 && !mine.hasMore;
+    els.takenNote.textContent = mine.hasMore
+      ? "Photos with no known date are at the end."
+      : undated === visible.length
+        ? "None of these photos has a known date yet, so they're shown newest added first."
+        : `${plural(undated, "photo")} with no known date ${undated === 1 ? "is" : "are"} at the end.`;
   } else {
     els.takenNote.hidden = true;
   }
 
-  const existing = new Map(
-    [...els.grid.querySelectorAll("button[data-id]")].map(b => [b.dataset.id, b.closest("li")])
-  );
-  els.grid.replaceChildren(...visible.map(photo => tile(photo, existing.get(photo.id))));
+  drawTiles(els.grid, visible, { choosing, chosen });
 
-  const remaining = shown.length - count;
-  els.more.hidden = remaining <= 0;
-  els.more.textContent = remaining > 0
-    ? `Show more photos (${remaining} more)`
-    : "Show more photos";
+  const remaining = total - visible.length;
+  els.more.hidden = !mine.hasMore;
+  els.more.textContent = `Show more photos (${remaining.toLocaleString()} more)`;
 
-  const needLinks = visible.filter(photo => !els.grid
-    .querySelector(`button[data-id="${photo.id}"] img`)?.getAttribute("src"));
-  if (!needLinks.length) return;
-
-  let urls;
   try {
-    urls = await signedUrls(needLinks.map(photo => photo.storage_path));
+    await fillTiles(els.grid, visible, () => run === generation && mine === pager && Boolean(els));
   } catch (error) {
     console.error("Photo link error:", error);
-    if (run === generation) {
-      toast("Couldn't load some photos. Please try again.", { tone: "error" });
-    }
-    return;
+    if (run === generation) toast("Couldn't load some photos. Please try again.", { tone: "error" });
   }
-  if (run !== generation || !els) return;
-
-  for (const photo of needLinks) {
-    const img = els.grid.querySelector(`button[data-id="${photo.id}"] img`);
-    const url = urls.get(photo.storage_path);
-    if (img && url) img.src = url;
-  }
-}
-
-function tile(photo, reuse) {
-  const li = reuse || document.createElement("li");
-  let button = li.querySelector("button");
-
-  if (!button) {
-    button = document.createElement("button");
-    button.type = "button";
-    button.className = "photo-tile";
-    button.dataset.id = photo.id;
-
-    const img = document.createElement("img");
-    img.alt = "";
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.addEventListener("load", () => button.classList.add("loaded"));
-    img.addEventListener("error", () => button.classList.add("broken"));
-
-    const badge = document.createElement("span");
-    badge.className = "tile-favorite";
-    badge.innerHTML = iconSvg("heart", 20);
-
-    const check = document.createElement("span");
-    check.className = "tile-check";
-    check.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-    button.append(img, badge, check);
-    li.append(button);
-  }
-
-  button.querySelector(".tile-favorite").hidden = !photo.is_favorite;
-  button.classList.toggle("choosing", choosing);
-  if (choosing) {
-    button.setAttribute("aria-pressed", String(chosen.has(photo.id)));
-    button.setAttribute("aria-label", `Choose ${labelFor(photo)}`);
-  } else {
-    button.removeAttribute("aria-pressed");
-    button.setAttribute("aria-label", `Open ${labelFor(photo)}${photo.is_favorite ? " (favorite)" : ""}`);
-  }
-  return li;
 }
 
 
@@ -351,84 +320,39 @@ function tile(photo, reuse) {
 // ------------------------------------------------------------
 
 function openAt(id) {
-  const shown = filterPhotos(photos, state);
+  const shown = shownPhotos();
   const index = shown.findIndex(photo => photo.id === id);
   if (index < 0) return;
+  const mine = pager;
 
   openGallery({
     items: shown,
     index,
-    resolveUrl: photo => signedUrl(photo.storage_path),
+    total: totalShown,
+    hasMore: mine.hasMore,
+    loadMore: async () => {
+      await mine.more(PAGE_SIZE);
+      return { items: shownPhotos(), more: mine.hasMore };
+    },
+    resolveUrl: pictureUrl,
+    resolveOriginal: originalUrl,
     onFavorite: saveFavorite,
     onSaveDetails: saveDetails,
     onDelete: deletePhoto,
     returnFocusFor: photo => {
-      const list = filterPhotos(photos, state);
-      const position = list.findIndex(p => p.id === photo?.id);
-      if (position >= 0 && position >= visibleCount(list.length, PAGE_SIZE, pages)) {
-        pages = Math.ceil((position + 1) / PAGE_SIZE);
-      }
       render();
-      return els?.grid.querySelector(`button[data-id="${photo?.id}"]`) || els?.add;
+      return [...(els?.grid.querySelectorAll("button[data-id]") || [])].find(b => b.dataset.id === photo?.id) || els?.add;
     }
   });
 }
 
-// Remove the photo's record first (its date and place go with it), then
-// the file. If only the file removal fails, nothing shows the photo any
-// more and the leftover file stays private.
 async function deletePhoto(photo) {
-  const { data, error } = await db.from("photos").delete().eq("id", photo.id).select("id");
-  if (error || !data?.length) {
-    console.error("Photo delete error:", error || "no row deleted");
-    return false;
-  }
-  const { error: fileError } = await db.storage.from(PHOTO_BUCKET).remove([photo.storage_path]);
-  if (fileError) console.warn("Photo file left in storage:", fileError);
-
+  if (!await deleteEverywhere(photo)) return false;
   photos = photos.filter(p => p.id !== photo.id);
+  pager?.drop(photo.id);
   chosen.delete(photo.id);
   render();
   emit("photos-changed", { source: "photos" });
-  return true;
-}
-
-async function saveFavorite(photo, value) {
-  const { error } = await db
-    .from("photos")
-    .update({ is_favorite: value })
-    .eq("id", photo.id);
-
-  if (error) {
-    console.error("Photo favorite error:", error);
-    return false;
-  }
-  photo.is_favorite = value;
-  return true;
-}
-
-async function saveDetails(photo, { title, description, meta }) {
-  if (title !== photo.title || description !== photo.description) {
-    const { error } = await db
-      .from("photos")
-      .update({ title, description })
-      .eq("id", photo.id);
-    if (error) {
-      console.error("Photo details error:", error);
-      return false;
-    }
-    photo.title = title;
-    photo.description = description;
-  }
-
-  if (meta && Object.keys(meta).length) {
-    try {
-      photo.meta = await saveMeta(photo.id, photo.meta, meta);
-    } catch (error) {
-      console.error("Photo date/place error:", error);
-      return false;
-    }
-  }
   return true;
 }
 
@@ -460,6 +384,26 @@ function updateChooseBar() {
     ? "Tap photos to choose them"
     : `${plural(chosen.size, "photo")} chosen`;
   els.bulkButton.disabled = chosen.size === 0;
+  els.albumButton.disabled = chosen.size === 0;
+  els.albumButton.hidden = awsState() !== "ready";
+}
+
+async function addToAlbum() {
+  const refs = shownPhotos().filter(photo => chosen.has(photo.id)).map(refOf);
+  const album = await chooseAlbum({ heading: `Add ${plural(refs.length, "photo")} to...`, returnFocus: els.albumButton });
+  if (!album || !els) return;
+  setBusy(els.albumButton, true, "Adding...");
+  try {
+    for (let i = 0; i < refs.length; i += 200) await api.addToAlbum(album.id, refs.slice(i, i + 200));
+    if (!els) return;
+    setBusy(els.albumButton, false);
+    setChoosing(false);
+    els.choose.focus();
+    toast(`Added ${plural(refs.length, "photo")} to “${album.name}” ♡`, { tone: "success" });
+  } catch (error) {
+    if (els) setBusy(els.albumButton, false);
+    toast(error.message, { tone: "error" });
+  }
 }
 
 const bulkDialog = document.getElementById("bulk-dialog");
@@ -493,12 +437,12 @@ document.getElementById("bulk-form").addEventListener("submit", async event => {
 
   setBusy(bulkSave, true, "Saving...");
   bulkError.textContent = "";
-  const targets = photos.filter(photo => chosen.has(photo.id));
+  const targets = shownPhotos().filter(photo => chosen.has(photo.id));
   let saved = 0;
   let failed = 0;
   for (const photo of targets) {
     try {
-      photo.meta = await saveMeta(photo.id, photo.meta, result.fields);
+      await savePhotoMeta(photo, result.fields);
       saved++;
     } catch (error) {
       console.error("Bulk date/place error:", error);
@@ -589,7 +533,7 @@ async function runCheck() {
 
 // New photos from the Add dialog.
 on("photos-changed", ({ source }) => {
-  if (loaded && source !== "photos") load();
+  if (loaded && els && source !== "photos") load({ keep: Math.max(PAGE_SIZE, pager?.items.length || 0) });
 });
 
 
@@ -608,8 +552,8 @@ export const photosView = {
   reset() {
     generation++;
     photos = [];
+    pager = null;
     state = { order: "newest", favoritesOnly: false };
-    pages = 1;
     loaded = false;
     loading = false;
     choosing = false;

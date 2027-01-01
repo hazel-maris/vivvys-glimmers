@@ -8,13 +8,17 @@ import { db, getCurrentUser } from "./supabase.js";
 import { parseRoute, routeHref, DEFAULT_ROUTE } from "./lib/router.js";
 import { toast, clearToast, setBusy, closeAllDialogs } from "./lib/ui.js";
 import { initAddDialog, openAddMenu, resetAddDialog } from "./lib/add-dialog.js";
-import { clearSignedUrls } from "./lib/photo-urls.js";
+import { clearPictures } from "./lib/photo-provider.js";
+import { startAws, stopAws } from "./lib/aws/api.js";
+import { startImports, stopImports } from "./lib/import/manager.js";
+import { resetImportDialog } from "./lib/import/dialog.js";
+import "./lib/import/panel.js";
 import { clearVideoInfo } from "./lib/youtube-info.js";
 import { homeView } from "./views/home.js";
 import { glimmersView } from "./views/glimmers.js";
 import { photosView } from "./views/photos.js";
 import { videosView } from "./views/videos.js";
-import { albumsView } from "./views/placeholder.js";
+import { albumsView } from "./views/albums.js";
 
 window.__vivvyStarted = true;
 
@@ -141,6 +145,7 @@ function enterApp(signedInUser) {
   addButton.hidden = false;
   signOutButton.hidden = false;
   document.body.classList.add("signed-in");
+  startAws(signedInUser).then(() => { if (user === signedInUser) startImports(signedInUser); });
   render(parseRoute(location.hash));
 }
 
@@ -157,7 +162,11 @@ function clearPrivateContent() {
   clearToast();
   Object.values(views).forEach(view => view.reset?.());
   resetAddDialog();
-  clearSignedUrls();
+  // Stop uploads and requests, and forget everything about this person.
+  stopImports();
+  resetImportDialog();
+  stopAws();
+  clearPictures();
   clearVideoInfo();
 
   appNav.hidden = true;

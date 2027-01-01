@@ -1,0 +1,25 @@
+# Two completely separate stacks. Nothing here deploys without a command
+# and a "y": see aws/README.md. Fill in parameter_overrides first.
+version = 1.0
+
+[default.global.parameters]
+region = "us-east-2"
+
+[test.deploy.parameters]
+stack_name = "vivvys-glimmers-test"
+region = "us-east-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "vivvys-glimmers-test"
+parameter_overrides = "Environment=test AppOrigins=http://127.0.0.1:8765 ImportsEnabled=true MaxLibraryGB=5 MaxDailyGB=5 SupabaseUrl=https://pmzfiubwcvxjkzbxbcsn.supabase.co SupabasePublishableKey=sb_publishable_41nkpTCl6Tr3bzNxqQrOHA_AO1pg2iL"
+
+[prod.deploy.parameters]
+stack_name = "vivvys-glimmers-prod"
+region = "us-east-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "vivvys-glimmers-prod"
+# Starts paused (ImportsEnabled=false). Check AppOrigins against the real site first.
+parameter_overrides = "Environment=prod AppOrigins=https://hazel-maris.github.io ImportsEnabled=false SupabaseUrl=https://pmzfiubwcvxjkzbxbcsn.supabase.co SupabasePublishableKey=sb_publishable_41nkpTCl6Tr3bzNxqQrOHA_AO1pg2iL"

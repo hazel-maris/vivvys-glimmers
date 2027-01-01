@@ -5,9 +5,54 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f3f8">
   <title>Vivvy's Glimmers</title>
-  <link rel="stylesheet" href="style.css?v=2.0.0-phase-4-demo-2">
+  <link rel="stylesheet" href="style.css?v=2.1.0-phase-5">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" defer></script>
-  <script type="module" src="js/main.js?v=2.0.0-phase-4-demo-2"></script>
+  <script type="importmap">
+{
+  "imports": {
+    "./js/config.js": "./js/config.js?v=2.1.0-phase-5",
+    "./js/lib/add-dialog.js": "./js/lib/add-dialog.js?v=2.1.0-phase-5",
+    "./js/lib/album-picker.js": "./js/lib/album-picker.js?v=2.1.0-phase-5",
+    "./js/lib/albums-data.js": "./js/lib/albums-data.js?v=2.1.0-phase-5",
+    "./js/lib/aws/api.js": "./js/lib/aws/api.js?v=2.1.0-phase-5",
+    "./js/lib/aws/config.js": "./js/lib/aws/config.js?v=2.1.0-phase-5",
+    "./js/lib/aws/session.js": "./js/lib/aws/session.js?v=2.1.0-phase-5",
+    "./js/lib/collections.js": "./js/lib/collections.js?v=2.1.0-phase-5",
+    "./js/lib/events.js": "./js/lib/events.js?v=2.1.0-phase-5",
+    "./js/lib/exif.js": "./js/lib/exif.js?v=2.1.0-phase-5",
+    "./js/lib/import/dialog.js": "./js/lib/import/dialog.js?v=2.1.0-phase-5",
+    "./js/lib/import/engine.js": "./js/lib/import/engine.js?v=2.1.0-phase-5",
+    "./js/lib/import/hash-worker.js": "./js/lib/import/hash-worker.js?v=2.1.0-phase-5",
+    "./js/lib/import/manager.js": "./js/lib/import/manager.js?v=2.1.0-phase-5",
+    "./js/lib/import/panel.js": "./js/lib/import/panel.js?v=2.1.0-phase-5",
+    "./js/lib/import/plan.js": "./js/lib/import/plan.js?v=2.1.0-phase-5",
+    "./js/lib/memory-dates.js": "./js/lib/memory-dates.js?v=2.1.0-phase-5",
+    "./js/lib/metadata.js": "./js/lib/metadata.js?v=2.1.0-phase-5",
+    "./js/lib/photo-merge.js": "./js/lib/photo-merge.js?v=2.1.0-phase-5",
+    "./js/lib/photo-provider.js": "./js/lib/photo-provider.js?v=2.1.0-phase-5",
+    "./js/lib/photo-tiles.js": "./js/lib/photo-tiles.js?v=2.1.0-phase-5",
+    "./js/lib/photo-urls.js": "./js/lib/photo-urls.js?v=2.1.0-phase-5",
+    "./js/lib/places.js": "./js/lib/places.js?v=2.1.0-phase-5",
+    "./js/lib/random.js": "./js/lib/random.js?v=2.1.0-phase-5",
+    "./js/lib/router.js": "./js/lib/router.js?v=2.1.0-phase-5",
+    "./js/lib/ui.js": "./js/lib/ui.js?v=2.1.0-phase-5",
+    "./js/lib/upload.js": "./js/lib/upload.js?v=2.1.0-phase-5",
+    "./js/lib/video-data.js": "./js/lib/video-data.js?v=2.1.0-phase-5",
+    "./js/lib/viewer.js": "./js/lib/viewer.js?v=2.1.0-phase-5",
+    "./js/lib/when-where.js": "./js/lib/when-where.js?v=2.1.0-phase-5",
+    "./js/lib/youtube-info.js": "./js/lib/youtube-info.js?v=2.1.0-phase-5",
+    "./js/lib/youtube.js": "./js/lib/youtube.js?v=2.1.0-phase-5",
+    "./js/supabase.js": "./js/supabase.js?v=2.1.0-phase-5",
+    "./js/vendor/exifr-7.1.3.full.esm.mjs": "./js/vendor/exifr-7.1.3.full.esm.mjs?v=2.1.0-phase-5",
+    "./js/views/albums.js": "./js/views/albums.js?v=2.1.0-phase-5",
+    "./js/views/glimmers.js": "./js/views/glimmers.js?v=2.1.0-phase-5",
+    "./js/views/home.js": "./js/views/home.js?v=2.1.0-phase-5",
+    "./js/views/photos.js": "./js/views/photos.js?v=2.1.0-phase-5",
+    "./js/views/videos.js": "./js/views/videos.js?v=2.1.0-phase-5"
+  }
+}
+  </script>
+  <script type="module" src="js/main.js?v=2.1.0-phase-5"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -66,6 +111,32 @@
           <p>Vivvy's Glimmers is a private scrapbook of happy memories. Explore a demo filled with made-up glimmers, photos and videos. You can add and delete things; the demo resets every night.</p>
           <button id="demo-button" type="button" class="button-secondary">Try the demo</button>
         </div>
+      </section>
+
+      <!-- IMPORT PROGRESS (stays on every page) -->
+      <section id="import-panel" class="card import-panel" aria-labelledby="import-panel-title" tabindex="-1" hidden>
+        <h2 id="import-panel-title">Importing photos</h2>
+        <progress max="1" value="0" aria-labelledby="import-panel-title"></progress>
+        <p class="import-line" data-line></p>
+        <p class="visually-hidden" role="status" aria-live="polite" data-live></p>
+        <p class="field-note" data-tip></p>
+        <div class="import-buttons">
+          <button type="button" data-continue hidden>Carry on</button>
+          <button type="button" data-resume hidden>Resume</button>
+          <button type="button" class="button-secondary" data-pause hidden>Pause</button>
+          <button type="button" data-retry hidden>Try failed photos again</button>
+          <button type="button" class="button-secondary" data-cancel hidden>Cancel the rest</button>
+          <button type="button" class="button-secondary" data-dismiss hidden>Close</button>
+        </div>
+        <details class="import-details">
+          <summary>Details</summary>
+          <dl class="import-list" data-counts></dl>
+          <div data-album-box><h3>Albums</h3><dl class="import-list" data-albums></dl></div>
+        </details>
+        <details class="import-details" data-problem-box hidden>
+          <summary data-problem-title></summary>
+          <ul class="import-problems" data-problems></ul>
+        </details>
       </section>
 
       <div id="app-views" hidden>
@@ -206,6 +277,56 @@
     </div>
   </dialog>
 
+  <!-- IMPORT PHOTOS -->
+  <dialog id="import-dialog" class="sheet import-dialog" aria-labelledby="import-title">
+    <div class="sheet-header">
+      <h2 id="import-title">Import photos</h2>
+      <button class="icon-button" type="button" data-cancel aria-label="Close"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p data-intro></p>
+    <p class="import-notice" data-notice role="status" hidden></p>
+    <ul class="import-groups" role="list" data-groups></ul>
+    <p class="import-summary" tabindex="-1" role="status" data-summary hidden></p>
+    <p class="form-error" role="alert" data-error></p>
+    <div class="import-choices">
+      <button type="button" data-start hidden>Start importing ♡</button>
+      <button type="button" data-folders hidden>Choose folders</button>
+      <button type="button" data-photos>Choose photos</button>
+      <p class="field-note" data-reading role="status" hidden>Waiting for your photos. A big folder can take a minute to read.</p>
+    </div>
+    <input type="file" data-folder-input aria-label="Choose folders" webkitdirectory multiple hidden>
+    <input type="file" data-photo-input aria-label="Choose photos" multiple hidden>
+  </dialog>
+
+  <!-- WHICH ALBUM? -->
+  <dialog id="album-dialog" class="sheet" aria-labelledby="album-dialog-title">
+    <h2 id="album-dialog-title">Which album?</h2>
+    <div id="album-dialog-list" class="album-choices"></div>
+    <form id="album-dialog-form" novalidate>
+      <label for="album-dialog-name">Or make a new album</label>
+      <input id="album-dialog-name" type="text" maxlength="120" autocomplete="off" placeholder="Like “Summer 2019”">
+      <p id="album-dialog-error" class="form-error" role="alert"></p>
+      <div class="form-row">
+        <button type="submit">Make album</button>
+        <button type="button" class="button-secondary" data-cancel>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NAME AN ALBUM -->
+  <dialog id="album-name-dialog" class="sheet" aria-labelledby="album-name-title">
+    <form novalidate>
+      <h2 id="album-name-title">New album</h2>
+      <label for="album-name-input">Album name</label>
+      <input id="album-name-input" type="text" maxlength="120" autocomplete="off">
+      <p class="form-error" role="alert"></p>
+      <div class="form-row">
+        <button type="submit">Save</button>
+        <button type="button" class="button-secondary" data-cancel>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- SET DATE & PLACE FOR SEVERAL PHOTOS -->
   <dialog id="bulk-dialog" class="sheet" aria-labelledby="bulk-title">
     <form id="bulk-form">
@@ -266,6 +387,7 @@
           <span>Add to favorites</span>
         </button>
         <button id="viewer-edit" class="button-secondary" type="button">Edit details</button>
+        <button id="viewer-original" class="button-secondary" type="button" hidden>Save original</button>
         <button id="viewer-delete" class="viewer-delete" type="button" hidden>Delete photo</button>
       </div>
       <p id="viewer-status" class="viewer-status" role="status" aria-live="polite"></p>

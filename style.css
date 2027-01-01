@@ -825,3 +825,110 @@ body.is-demo .app-header { flex-wrap: wrap; }
   .app-nav .sign-out:hover { background: var(--lavender-soft); color: var(--lavender-dark); }
   .app-nav .sign-out[hidden] { display: none; }
 }
+
+
+/* ------------------------------------------------------------
+   Phase 5: albums and importing photos
+   ------------------------------------------------------------ */
+
+.segmented-3 { grid-template-columns: repeat(3, 1fr); }
+.album-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.album-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; }
+.album-tools { display: grid; gap: 14px; }
+
+.album-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px;
+  margin: 0; padding: 0; list-style: none;
+}
+.album-grid > .grid-message { grid-column: 1 / -1; }
+.album-card {
+  display: grid; gap: 2px; height: 100%; align-content: start;
+  color: var(--ink); text-decoration: none; border-radius: var(--radius);
+}
+.album-card strong { margin-top: 6px; line-height: 1.35; overflow-wrap: anywhere; }
+.album-card:hover strong { text-decoration: underline; }
+.album-count { color: var(--ink-muted); font-size: .95rem; }
+.album-cover {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 1; border-radius: var(--radius); overflow: hidden;
+  background: var(--lavender-soft); color: var(--lavender);
+}
+.album-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.back-link {
+  display: inline-flex; align-items: center; min-height: 48px; margin-bottom: 6px;
+  color: var(--lavender-dark); font-weight: 600;
+}
+[data-view="albums"] > .view-heading { overflow-wrap: anywhere; }
+[data-view="albums"].is-choosing .grid-more { padding-bottom: 260px; }
+.choose-bar-album { grid-template-columns: 1fr 1fr; max-height: 50dvh; overflow-y: auto; }
+.choose-bar-album .choose-count { grid-column: 1 / -1; }
+.choose-bar.choose-bar-album button { width: 100%; padding: 10px 8px; }
+.choose-bar-album [data-action="done"] { grid-column: 1 / -1; }
+
+.album-choices { display: grid; gap: 8px; max-height: 40dvh; overflow-y: auto; margin: 0 0 16px; padding: 4px; }
+.album-choices:empty { display: none; }
+.album-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.album-choice strong { overflow-wrap: anywhere; min-width: 0; }
+.album-choice span { flex: 0 0 auto; color: var(--ink-muted); font-size: .95rem; }
+
+.photo-tile.pending::after, .photo-tile.no-preview::after {
+  content: "Getting ready..."; position: absolute; inset: 0; padding: 6px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  color: var(--ink-muted); font-size: .85rem; line-height: 1.3;
+}
+.photo-tile.no-preview::after { content: "Saved, but no preview"; }
+
+.import-groups { display: grid; gap: 14px; margin: 0 0 16px; padding: 0; list-style: none; }
+.import-groups:empty { display: none; }
+.import-group { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.import-group.is-skipped { background: var(--page); }
+.import-group h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; color: var(--lavender-dark); }
+.import-group p { margin: 0; }
+.import-facts { font-weight: 600; }
+.import-problem { color: var(--danger); }
+.import-notes { display: grid; gap: 8px; }
+.import-notes:empty { display: none; }
+.import-notice { padding: 14px; border-radius: 10px; background: var(--lavender-soft); }
+.import-summary { font-weight: 600; }
+.import-summary:focus { outline: none; }
+.import-choices { display: grid; gap: 10px; }
+
+.import-panel { border: 2px solid var(--lavender-soft); }
+.import-panel:focus { outline: none; }
+.import-panel h2 { margin: 0 0 10px; font-size: 1.2rem; color: var(--lavender-dark); }
+.import-panel progress { display: block; width: 100%; height: 14px; accent-color: var(--lavender); }
+.import-line { margin: 10px 0 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.import-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 14px; }
+.import-details { margin-top: 8px; }
+.import-details summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--lavender-dark); }
+.import-details summary::before { content: "›"; margin-right: 8px; font-size: 1.3em; }
+.import-details[open] summary::before { content: "⌄"; }
+.import-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; margin: 0; }
+.import-list dt { overflow-wrap: anywhere; }
+.import-list dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.import-problems { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; max-height: 50dvh; overflow-y: auto; overflow-wrap: anywhere; }
+
+@media (min-width: 768px) {
+  .album-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 18px; }
+  .album-actions { display: flex; flex-wrap: wrap; }
+  .album-actions button { width: auto; padding: 12px 22px; }
+  .album-tools { grid-template-columns: minmax(0, 320px) auto; align-items: end; justify-content: start; }
+  .import-panel { margin-top: 16px; }
+  .import-buttons { display: flex; flex-wrap: wrap; }
+  .import-buttons button { width: auto; padding: 12px 24px; }
+  .choose-bar-album { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Home normally fits the window exactly; with an import showing, let it scroll. */
+@media (min-width: 768px) and (min-height: 650px) {
+  body[data-route="home"]:has(#import-panel:not([hidden])) { height: auto; overflow: visible; }
+  body[data-route="home"]:has(#import-panel:not([hidden])) .app-shell { height: auto; }
+}
+@media (max-width: 767px) {
+  .choose-bar:has([data-action="album"]:not([hidden])) { grid-template-columns: 1fr 1fr auto; }
+  .choose-bar:has([data-action="album"]:not([hidden])) .choose-count { grid-column: 1 / -1; }
+}
+@media (min-width: 768px) {
+  .choose-bar:has([data-action="album"]:not([hidden])) { width: min(680px, calc(100% - 48px)); grid-template-columns: 1fr auto auto auto; }
+}

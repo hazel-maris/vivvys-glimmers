@@ -1,0 +1,7 @@
+{
+  "name": "vivvy-glimmers-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Albums, photos and import API. The AWS SDK v3 comes with the Lambda Node.js runtime, so there is nothing to install."
+}

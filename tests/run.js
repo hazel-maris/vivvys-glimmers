@@ -17,6 +17,8 @@ import {
 } from "../js/lib/memory-dates.js";
 import { nearestPlace, describePlace, distanceKm } from "../js/lib/places.js";
 import { sortByTaken, filterVideos } from "../js/lib/collections.js";
+import { groupByFolder, groupNotes, photoExtension, problemWith, formatBytes } from "../js/lib/import/plan.js";
+import { createMergedPager } from "../js/lib/photo-merge.js";
 import { parseYouTubeLink, parseStartTime, watchUrl, thumbnailUrl, formatStart, videoTitle } from "../js/lib/youtube.js";
 
 const log = typeof print === "function" ? print : console.log;
@@ -594,5 +596,68 @@ test("pickRandom with one photo, an unknown last photo, or none", () => {
 });
 
 
-log(`\n${passed} passed, ${failed} failed`);
-if (failed && typeof process !== "undefined") process.exitCode = 1;
+log("planning an import");
+const pic = (path, extra = {}) => ({ name: path.split("/").pop(), webkitRelativePath: path.includes("/") ? path : "", type: "image/jpeg", size: 1000, ...extra });
+test("each real folder is its own group; same-named folders stay apart", () => {
+  const { groups, loose } = groupByFolder([pic("DCIM/2019/Beach/a.jpg"), pic("DCIM/2021/Beach/a.jpg"), pic("DCIM/Été/a.jpg"), pic("DCIM/Été/b.jpg")]);
+  equal(groups.map(g => [g.name, g.count]), [["2019 – Beach", 1], ["2021 – Beach", 1], ["Été", 2]]);
+  equal(loose.length, 0);
+});
+test("photos without a folder are never given an album from their name or date", () => {
+  const { groups, loose } = groupByFolder([pic("Beach_2019-07-04.jpg")]);
+  equal([groups.length, loose.length], [0, 1]);
+});
+test("what can't be imported is counted, not hidden", () => {
+  const { groups, junk } = groupByFolder([pic("A/a.jpg"), pic("A/v.mp4", { type: "video/mp4" }), pic("A/big.jpg", { size: 2e9 }), pic("A/e.jpg", { size: 0 }), pic("A/.nomedia", { type: "" })], { maxBytes: 1e8 });
+  equal(groups[0].problems, { video: 1, too_large: 1, empty_file: 1 });
+  equal([groups[0].count, junk], [1, 1]);
+});
+test("HEIC files with no type are recognized by extension; others aren't trusted", () => {
+  equal(photoExtension({ name: "IMG.HEIC", type: "" }), "heic");
+  equal(photoExtension({ name: "a.jpeg", type: "" }), "jpg");
+  equal(photoExtension({ name: "a.jpg", type: "text/html" }), null);
+  equal(problemWith({ name: "a.gif", type: "image/gif", size: 5 }), "unsupported_type");
+});
+test("repeated album names are pointed out", () => {
+  const a = { target: { kind: "new", name: "beach " } };
+  const b = { target: { kind: "new", name: "Beach" } };
+  equal(groupNotes(a, [a, b], [{ id: 1, name: "BEACH" }]).map(n => n.kind), ["exists", "same-name"]);
+  equal(formatBytes(70e9), "70 GB");
+});
+
+log("older and newer photos in one list");
+const at = (id, day, taken = null) => ({ id, created_at: `2020-01-${String(day).padStart(2, "0")}T00:00:00Z`, meta: taken && { taken_local: `${taken}-01-01T00:00:00`, date_precision: "year" } });
+const merged = (order, legacy, aws, pageSize = 2) => createMergedPager({
+  order, legacy: [...legacy],
+  fetchPage: async cursor => { const from = Number(cursor || 0); return { photos: aws.slice(from, from + pageSize), next: from + pageSize < aws.length ? String(from + pageSize) : null }; }
+});
+const waiting = [];
+const later = (name, fn) => waiting.push([name, fn]);
+later("stable order across both, one page at a time, nothing repeated", async () => {
+  const pager = merged("newest", [at("l9", 9), at("l5", 5), at("l1", 1)], [at("aws:8", 8), at("aws:5", 5), at("aws:2", 2)]);
+  await pager.more(2);
+  equal(pager.items.map(p => p.id), ["l9", "aws:8"]);
+  await Promise.all([pager.more(2), pager.more(9)]);
+  equal(pager.items.map(p => p.id), ["l9", "aws:8", "l5", "aws:5", "aws:2", "l1"]);
+  equal(pager.hasMore, false);
+});
+later("undated photos from both places go last", async () => {
+  const pager = merged("taken-oldest", [at("l1", 1, 1990), at("l2", 2)], [at("aws:1", 3, 1985), at("aws:2", 4, 2001), at("aws:3", 5)]);
+  await pager.more(10);
+  equal(pager.items.map(p => p.id), ["aws:1", "l1", "aws:2", "aws:3", "l2"]);
+});
+later("deleting while paging skips nothing", async () => {
+  const pager = merged("newest", [at("l9", 9), at("l7", 7), at("l5", 5)], [at("aws:8", 8)]);
+  await pager.more(2);
+  pager.drop("l9");
+  await pager.more(5);
+  equal(pager.items.map(p => p.id), ["aws:8", "l7", "l5"]);
+});
+
+(async () => {
+  for (const [name, fn] of waiting) {
+    try { await fn(); passed++; log(`  ok   ${name}`); } catch (error) { failed++; log(`  FAIL ${name}\n       ${error.message}`); }
+  }
+  log(`\n${passed} passed, ${failed} failed`);
+  if (failed && typeof process !== "undefined") process.exitCode = 1;
+})();
