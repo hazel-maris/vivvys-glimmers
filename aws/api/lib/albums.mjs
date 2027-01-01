@@ -40,7 +40,7 @@ export function createAlbums({ db, legacy, limits, now }) {
   }
   const requireName = value => {
     const name = cleanText(value, 120, "Album name");
-    if (!name) throw bad("name_needed", "Please give the album a name.");
+    if (!name) throw bad("name_needed", "Type a name for this album.");
     return name;
   };
 
@@ -73,7 +73,7 @@ export function createAlbums({ db, legacy, limits, now }) {
       } catch (error) {
         if (!(error instanceof ConditionFailed)) throw error;
         if (error.failed.includes(0)) return { album: publicAlbum(await mine(owner, id)) }; // a retry
-        throw new HttpError(409, "album_limit", "There are too many albums to add another.");
+        throw new HttpError(409, "album_limit", "You have too many albums.");
       }
       return { album: publicAlbum(item) };
     },

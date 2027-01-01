@@ -96,7 +96,7 @@ try:
             page.click(f"#app-nav a[data-route={route}]")
 
         def finished(timeout=60000):
-            page.wait_for_function("/^Upload finished/.test(document.querySelector('#import-panel h2').textContent)", timeout=timeout)
+            page.wait_for_function("/^(All done|Almost all done)/.test(document.querySelector('#import-panel h2').textContent)", timeout=timeout)
 
         def counts():
             page.evaluate("document.querySelectorAll('#import-panel details').forEach(d => d.open = true)")
@@ -137,15 +137,15 @@ try:
         page.wait_for_function("document.querySelectorAll('.import-group')[0].querySelectorAll('canvas').length >= 9")
         check("shows the photos themselves, 12 at a time", camera.locator(".preview-tile").count() == 12 and "20 more" in camera.inner_text(), camera.inner_text())
         check("no folder or file names to read", not camera.locator("h3.visually-hidden").count() == 0 and "IMG_" not in camera.inner_text())
-        page.wait_for_function("/Date found/.test(document.querySelectorAll('.import-group')[1].textContent)")
-        check("says whether date and place were found", "Date found" in text("[data-groups]"), text("[data-groups]")[:600])
+        page.wait_for_function("/(Dates|No dates)/.test(document.querySelectorAll('.import-group')[1].textContent)")
+        check("says whether date and place were found", "ates or places found" in text("[data-groups]") or "Dates found" in text("[data-groups]"), text("[data-groups]")[:600])
         shot("03-import-review", False)
 
         # Name one the same as another, then put them together instead.
         beach = cards.filter(has_text="2021/Beach")
         beach.locator("input[type=text]").fill("2019 – Beach")
-        check("warns about a repeated name", "same album name" in beach.inner_text())
-        value = beach.locator("optgroup[label='Put together with'] option", has_text="2019 – Beach").get_attribute("value")
+        check("warns about a repeated name", "this same name" in beach.inner_text())
+        value = beach.locator("optgroup[label='Same album as'] option", has_text="2019 – Beach").get_attribute("value")
         beach.locator("select").select_option(value)
         check("summary counts albums to be made", "3 new albums" in text("[data-summary]"), text("[data-summary]"))
 
@@ -169,7 +169,7 @@ try:
         print("Interrupted, then carried on")
         page.on("dialog", lambda d: d.accept())
         page.reload()
-        page.wait_for_selector("text=An upload isn't finished")
+        page.wait_for_selector("text=Your upload isn't done")
         saved_before = control()["puts"]
         shot("05-unfinished")
         control(slow=0)
@@ -185,7 +185,7 @@ try:
         stats = control()
         originals = [o for o in stats["objects"] if "/original." in o]
         # 43 pictures + 1 copy + HEIC + broken + video = 47 chosen
-        check("the count adds up", (c["Chosen"], c["Newly saved"], c["Already here"], c["Can't be uploaded"], c["Failed"], c["Still to do"]) == ("47", "44", "1", "1", "1", "0"), c)
+        check("the count adds up", (c["Chosen"], c["Saved"], c["Already had"], c["Not photos"], c["Didn't work"], c["Left to do"]) == ("47", "44", "1", "1", "1", "0"), c)
         check("nothing was uploaded twice", stats["puts"] <= 46 and len(originals) == 44, (stats["puts"], len(originals)))
         check("the broken file says what to do", "broken.jpg" in text("[data-problems]") and "damaged" in text("[data-problems]"))
         check("stored by album of origin", all(re.fullmatch(r"users/[0-9a-f-]{36}/albums/[0-9a-f-]{36}/photos/[0-9a-f-]{36}/original\.(jpg|heic|heif)", o) for o in originals))
@@ -220,7 +220,7 @@ try:
         page.click("[data-view=albums] [data-action=choose]")
         page.locator("[data-view=albums] .photo-tile").nth(0).click()
         page.click("[data-view=albums] [data-action=remove]")
-        check("asks first, and says photos stay", "stay in Photos" in text("#confirm-message"))
+        check("asks first, and says photos stay", "still have them in Photos" in text("#confirm-message"))
         page.click("[data-confirm-yes]")
         page.wait_for_function("/28 photos/.test(document.querySelector('[data-view=albums] .list-count').textContent)")
         page.click("[data-view=albums] [data-action=rename]")
@@ -320,7 +320,7 @@ try:
         with page.expect_file_chooser() as fc:
             page.click("#import-dialog [data-photos]")
         fc.value.set_files(located[2:])
-        page.wait_for_function("/Date found: 3 of 3. Place found: 3 of 3/.test(document.querySelector('[data-groups]').textContent)")
+        page.wait_for_function("/Dates and places found/.test(document.querySelector('[data-groups]').textContent)")
         check("more photos join the same ones; dates and places found", page.locator(".import-group").count() == 1)
         page.wait_for_timeout(200)
         shot("15-inside-album")
@@ -341,7 +341,7 @@ try:
         with page.expect_file_chooser() as fc:
             page.click("[data-view=albums] [data-action=add]")
         fc.value.set_files(stripped)
-        page.wait_for_selector("text=don't say where they were taken")
+        page.wait_for_selector("text=No places found")
         check("warns before uploading when the place is missing", True)
         shot("16-no-place")
         page.click("#import-dialog [data-cancel]")
@@ -352,7 +352,7 @@ try:
         loose = [picture(tmp / f"loose/{i}.jpg", 100 + i) for i in range(5)]
         page.set_input_files("[data-photo-input]", loose[:3])
         page.wait_for_selector(".import-group")
-        check("says so straight away", "don't say which album" in text("[data-notice]"))
+        check("says so straight away", "one album at a time" in text("[data-notice]"))
         check("no album name is guessed", page.locator(".import-group input[type=text]").input_value() == "")
         check("focus is on the name", page.evaluate("document.activeElement.id").endswith("-name"))
         shot("13-no-folders")
@@ -360,13 +360,13 @@ try:
         check("a name is needed", "name" in text("#import-dialog [data-error]"))
         page.keyboard.type("Birthday 🎂")
         with page.expect_file_chooser() as fc:
-            page.click("text=Add more photos to this one")
+            page.click(".import-group button:text('Add more photos')")
         fc.value.set_files(loose[2:])
         page.wait_for_function("/5 photos/.test(document.querySelector('.import-group').textContent)")
         check("more batches join the same album, once each", page.locator(".import-group input[type=text]").input_value() == "Birthday 🎂")
         page.click("[data-start]")
         finished()
-        check("saved to one album", counts()["Newly saved"] == "5")
+        check("saved to one album", counts()["Saved"] == "5")
         page.click("[data-dismiss]")
 
         print("Add photos (the + button)")
@@ -388,9 +388,9 @@ try:
         page.click("#import-panel [data-cancel]")
         check("cancel asks first", "stay saved" in text("#confirm-message"))
         page.click("[data-confirm-yes]")
-        page.wait_for_selector("#import-panel h2:text('Upload cancelled')")
+        page.wait_for_selector("#import-panel h2:text('Upload stopped')")
         c = counts()
-        check("cancelled ones are counted", int(c["Cancelled"]) + int(c["Newly saved"]) == 12 and int(c["Newly saved"]) >= 2, c)
+        check("cancelled ones are counted", int(c["Not uploaded"]) + int(c["Saved"]) == 12 and int(c["Saved"]) >= 2, c)
         control(slow=0)
         page.click("[data-dismiss]")
 
@@ -400,7 +400,7 @@ try:
         page.click("#app-nav a[data-route=albums]")
         page.click(".album-card:has-text('Birthday')")
         page.click("[data-view=albums] [data-action=delete]")
-        check("says the photos stay", "still be in Photos" in text("#confirm-message"))
+        check("says the photos stay", "won't be deleted" in text("#confirm-message"))
         page.click("[data-confirm-yes]")
         page.wait_for_selector(".album-card")
         check("files untouched", len(control()["objects"]) == total and page.locator(".album-card:has-text('Birthday')").count() == 0)

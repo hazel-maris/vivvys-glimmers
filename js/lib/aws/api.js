@@ -78,7 +78,7 @@ export async function request(method, path, body, { retries = method === "GET" ?
       if (signal.aborted) throw new ApiError(0, "stopped", "Stopped.");
       if (error instanceof ApiError) throw error;
       if (attempt < retries) { await wait(400 * 2 ** attempt); continue; }
-      throw new ApiError(0, "network", "Couldn't connect. Please check the internet connection.");
+      throw new ApiError(0, "network", "Check your internet. Then try again.");
     }
     if (response.status === 401 && !renewed) {
       renewed = true;

@@ -175,8 +175,8 @@ These need the real services or a real phone:
 - [ ] Real S3: upload link accepted, wrong size/checksum refused, second upload refused (412), CORS from the site, bucket not public
 - [ ] Real DynamoDB and API Gateway limits under a few thousand photos
 - [ ] Real Supabase sign-in tokens and older photos in albums
-- [ ] **Android Chrome:** does "Choose folders" return her folders and photo counts? How does it cope with a very large folder?
-- [ ] **Location on her phone.** Android often removes GPS before a website gets the photo. Choose one photo with a known place, once with "Choose photos" and once with "Choose folders", and read the line under the previews. If both say no place, upload from a computer over USB. Settle this **before** the big upload: a stripped copy and the original count as different photos, so uploading again makes duplicates
+- [ ] **Android Chrome:** does "Pick a folder" return her folders and photo counts? How does it cope with a very large folder?
+- [ ] **Location on her phone.** Android often removes GPS before a website gets the photo. Choose one photo with a known place, once with "Pick photos" and once with "Pick a folder", and read the line under the previews. If both say no place, upload from a computer over USB. Settle this **before** the big upload: a stripped copy and the original count as different photos, so uploading again makes duplicates
 - [ ] Android: photo picker, screen turning off, switching apps, mobile data
 - [ ] Safari: `tests/browser/` (existing tests), Save original, HEIC in the viewer
 - [ ] The production origin, how the site is published, and any CSP added in front of it. A CSP would need the API and bucket origins in `connect-src`, the bucket in `img-src`, `worker-src 'self'`, and a hash for the inline import map

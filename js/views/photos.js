@@ -66,7 +66,7 @@ function build() {
             ${iconSvg("heart")}<span>Favorites only</span>
           </button>
           <button type="button" class="toggle" data-action="choose" aria-pressed="false">
-            <span>Choose photos</span>
+            <span>Select</span>
           </button>
         </div>
       </div>
@@ -82,7 +82,7 @@ function build() {
       </div>
     </section>
 
-    <p class="list-note" data-part-note hidden>Some photos can't be reached right now. They're safe: please try again in a little while.</p>
+    <p class="list-note" data-part-note hidden>Some photos won't load right now. They're safe. Try again later.</p>
     <p class="list-count" role="status" aria-live="polite"></p>
     <p class="list-note" data-taken-note hidden></p>
     <ul class="photo-grid" role="list"></ul>
@@ -199,7 +199,7 @@ async function load({ keep = PAGE_SIZE } = {}) {
     els.count.textContent = "";
     els.grid.replaceChildren(listItem(stateMessage({
       title: "Couldn't load your photos",
-      message: "Please check the internet connection and try again.",
+      message: "Check your internet. Then try again.",
       icon: "photo"
     })));
     return;
@@ -272,12 +272,12 @@ async function render() {
     els.grid.replaceChildren(listItem(state.favoritesOnly && totalPhotos()
       ? stateMessage({
         title: "No favorites yet",
-        message: "Open a photo and tap the heart to make it a favorite.",
+        message: "Open a photo. Then tap the heart.",
         icon: "heart"
       })
       : stateMessage({
         title: "No photos yet",
-        message: "Tap “Add photos” to choose one photo or lots at once.",
+        message: "Tap “Add photos” to start.",
         icon: "photo"
       })));
     return;
@@ -292,10 +292,10 @@ async function render() {
     const undated = visible.filter(photo => !photo.meta?.taken_local).length;
     els.takenNote.hidden = undated === 0 && !mine.hasMore;
     els.takenNote.textContent = mine.hasMore
-      ? "Photos with no known date are at the end."
+      ? "Photos with no date are last."
       : undated === visible.length
-        ? "None of these photos has a known date yet, so they're shown newest added first."
-        : `${plural(undated, "photo")} with no known date ${undated === 1 ? "is" : "are"} at the end.`;
+        ? "These photos have no dates yet."
+        : `${plural(undated, "photo")} with no date ${undated === 1 ? "is" : "are"} last.`;
   } else {
     els.takenNote.hidden = true;
   }
@@ -381,8 +381,8 @@ function toggleChosen(button) {
 
 function updateChooseBar() {
   els.chooseCount.textContent = chosen.size === 0
-    ? "Tap photos to choose them"
-    : `${plural(chosen.size, "photo")} chosen`;
+    ? "Tap the photos you want"
+    : `${plural(chosen.size, "photo")} picked`;
   els.bulkButton.disabled = chosen.size === 0;
   els.albumButton.disabled = chosen.size === 0;
   els.albumButton.hidden = awsState() !== "ready";
@@ -431,7 +431,7 @@ document.getElementById("bulk-form").addEventListener("submit", async event => {
     return;
   }
   if (!Object.keys(result.fields).length) {
-    bulkError.textContent = "Nothing to change: choose a date or a place first.";
+    bulkError.textContent = "Pick a date or a place first.";
     return;
   }
 
@@ -479,9 +479,7 @@ function renderCheckCard() {
   els.check.hidden = false;
   if (!checking) {
     els.checkText.textContent =
-      `${plural(waiting, "photo")} ${waiting === 1 ? "hasn't" : "haven't"} been checked yet for when ` +
-      "and where they were taken. This only reads your photos: nothing in them is changed, " +
-      "and nothing you've typed in is replaced.";
+      `We can look for dates and places in ${plural(waiting, "photo")}. Your photos won't change.`;
   }
 }
 
@@ -518,8 +516,7 @@ async function runCheck() {
     : "and no new places.");
   let message = parts.join(" ");
   if (summary.nothingNew > 0) {
-    message += ` ${plural(summary.nothingNew, "photo")} didn't have this information saved inside ` +
-      "(common for scans, screenshots and edited pictures). You can add it yourself in “Edit details”.";
+    message += ` ${plural(summary.nothingNew, "photo")} had none. You can add it in “Edit details”.`;
   }
   if (summary.failed) message += ` ${plural(summary.failed, "photo")} couldn't be read; you can try again.`;
   if (summary.stopped) message = `Stopped. ${message}`;

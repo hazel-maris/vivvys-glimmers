@@ -232,15 +232,15 @@ export async function quickUpload(files, { album = null, onProgress } = {}) {
   const { saved, present, failed, unsupported } = one.totals;
   const left = one.remaining;
   const messages = {
-    imports_paused: "Adding new photos is paused right now. Your saved photos are safe.",
-    daily_limit: "That's the most that can be added in one day. Please carry on tomorrow.",
-    library_full: "The photo library is full."
+    imports_paused: "Uploads are off right now. Try again later.",
+    daily_limit: "That's all for today. Keep going tomorrow.",
+    library_full: "There's no more room for photos."
   };
   await api.setImportStatus(small.id, "finished").catch(() => {});
   refreshInfo();
   return {
     saved, present, failed: failed + unsupported + left,
-    firstFailure: messages[one.stopReason] || (failed + unsupported + left ? describeReason(one.failures()[0]?.reason || one.stopReason).replace("Tap “Try failed photos again”.", "Please try again.") : "")
+    firstFailure: messages[one.stopReason] || (failed + unsupported + left ? describeReason(one.failures()[0]?.reason || one.stopReason).replace("Tap “Try again”.", "Please try again.") : "")
   };
 }
 

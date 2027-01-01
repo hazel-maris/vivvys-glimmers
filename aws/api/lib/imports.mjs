@@ -172,10 +172,10 @@ export function createImports({ db, s3, queue, limits, now }) {
             } }, ...claim
           ]);
         } else {
-          if ((totals?.bytes || 0) + wanted.size > limits.maxUserBytes) throw new HttpError(403, "library_full", "The photo library is full.");
+          if ((totals?.bytes || 0) + wanted.size > limits.maxUserBytes) throw new HttpError(403, "library_full", "There's no more room for photos.");
           if (!await spend(owner, `D${iso().slice(0, 10)}`, 3 * DAY, 1, wanted.size,
             { count: limits.maxDailyUploads, bytes: limits.maxDailyBytes })) {
-            throw new HttpError(429, "daily_limit", "That's the most that can be uploaded in one day. Please carry on tomorrow.");
+            throw new HttpError(429, "daily_limit", "That's all for today. Keep going tomorrow.");
           }
           const id = randomUUID();
           const origin = item.albumId || "unfiled";
@@ -371,7 +371,7 @@ export function createImports({ db, s3, queue, limits, now }) {
           } else result.push(publicItem(old));
         }
         if (!ops.length) return { items: result };
-        if ((job.total || 0) + delta.total > limits.maxJobItems) throw bad("too_many", "That's too many photos for one upload. Please start another.");
+        if ((job.total || 0) + delta.total > limits.maxJobItems) throw bad("too_many", "That's too many photos at once.");
         const names = Object.keys(delta).filter(name => delta[name]);
         ops.push({ Update: {
           Key: keys.job(owner, jobId),
@@ -390,7 +390,7 @@ export function createImports({ db, s3, queue, limits, now }) {
     },
 
     async reserve(owner, jobId, body) {
-      if (!limits.importsEnabled) throw new HttpError(503, "imports_paused", "Adding new photos is paused right now. Your saved photos are safe.");
+      if (!limits.importsEnabled) throw new HttpError(503, "imports_paused", "Uploads are off right now. Try again later.");
       const list = body.items;
       if (!Array.isArray(list) || !list.length || list.length > 10) throw bad("invalid_list", "Send 1 to 10 items.");
       const job = await activeJob(owner, jobId);

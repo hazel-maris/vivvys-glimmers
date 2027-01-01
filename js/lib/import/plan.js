@@ -98,30 +98,29 @@ export function groupNotes(group, groups, albums) {
 }
 
 const PROBLEM_TEXT = {
-  video: ["video (videos can't be uploaded)", "videos (videos can't be uploaded)"],
-  unsupported_type: ["file that isn't a JPG, PNG, WEBP or HEIC photo", "files that aren't JPG, PNG, WEBP or HEIC photos"],
+  video: ["video", "videos"],
+  unsupported_type: ["file that isn't a photo", "files that aren't photos"],
   empty_file: ["empty file", "empty files"],
-  too_large: ["photo that's too large", "photos that are too large"]
+  too_large: ["photo that's too big", "photos that are too big"]
 };
 export const describeProblems = problems => Object.entries(problems)
   .map(([kind, n]) => `${n.toLocaleString()} ${PROBLEM_TEXT[kind][n === 1 ? 0 : 1]}`).join(", ");
 
 // What went wrong with one photo, and what to do about it.
 const REASONS = {
-  unsupported_type: "This isn't a JPG, PNG, WEBP or HEIC photo, so it can't be saved here.",
-  video: "Videos can't be uploaded. Videos can be added as YouTube links.",
-  empty_file: "This file is empty. Check that it opens on your phone.",
-  too_large: "This photo is too large. Try saving a smaller copy.",
-  not_an_image: "This file is damaged or isn't really a photo. Check that it opens on your phone.",
-  checksum_mismatch: "It was damaged on the way. Tap “Try failed photos again”.",
-  unreadable: "Your phone wouldn't let us read it. It may have been moved or still be in the cloud. Choose it again.",
-  file_changed: "The file changed since you chose it. Please choose it again.",
-  album_gone: "Saved, but its album was deleted. You'll find it in Photos.",
-  library_full: "The photo library is full.",
-  network: "The connection dropped. Tap “Try failed photos again”.",
-  busy: "The photo service was busy. Tap “Try failed photos again”."
+  unsupported_type: "This isn't a photo we can save.",
+  video: "This is a video. Only photos work here.",
+  empty_file: "This file is empty.",
+  too_large: "This photo is too big.",
+  not_an_image: "This photo is damaged.",
+  checksum_mismatch: "Tap “Try again”.",
+  unreadable: "We couldn't open this. Pick it again.",
+  file_changed: "This photo changed. Pick it again.",
+  album_gone: "Saved. Look in Photos.",
+  library_full: "There's no more room for photos.",
+  network: "The internet stopped. Tap “Try again”."
 };
-export const describeReason = reason => REASONS[reason] || "Something went wrong. Tap “Try failed photos again”.";
+export const describeReason = reason => REASONS[reason] || "Tap “Try again”.";
 
 export function formatBytes(bytes) {
   if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3)).toLocaleString()} KB`;

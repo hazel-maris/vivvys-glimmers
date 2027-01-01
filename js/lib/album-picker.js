@@ -53,7 +53,7 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   const name = input.value.trim();
   if (!name) {
-    errorText.textContent = "Please type a name, or choose an album above.";
+    errorText.textContent = "Type a name, or tap an album.";
     input.focus();
     return;
   }

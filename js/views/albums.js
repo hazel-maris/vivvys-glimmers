@@ -33,7 +33,7 @@ let open = null; // the album on screen: { album, order, photos, missing, next, 
 let els = null;
 
 const openId = () => (location.hash.match(/^#\/albums\/([0-9a-f-]{36})$/) || [])[1] || null;
-const problem = error => toast(error.message || "Something went wrong. Please try again.", { tone: "error" });
+const problem = error => toast(error.message || "Something went wrong. Try again.", { tone: "error" });
 const find = selector => body.querySelector(selector);
 const pick = selector => Object.fromEntries([...body.querySelectorAll(selector)].map(el => [el.dataset.action, el]));
 const message = (title, text, icon = "album") => {
@@ -71,8 +71,8 @@ async function route({ focus = false } = {}) {
     const off = awsState() === "off";
     body.replaceChildren(stateMessage({
       icon: "album", title: off ? (isDemo(user) ? "Albums aren't part of the demo" : "Coming soon ♡") : "Couldn't open your albums",
-      message: off ? (isDemo(user) ? "With a real account, this is where photos are gathered into albums." : "Soon you'll be able to gather photos into albums.")
-        : "Your photos are safe. Please check the internet connection and try again."
+      message: off ? (isDemo(user) ? "Albums work with a real account." : "You'll be able to make albums here.")
+        : "Check your internet. Then try again."
     }));
     if (!off) {
       const again = document.createElement("button");
@@ -108,7 +108,7 @@ async function showList(run) {
       <button type="button" data-action="import">${iconSvg("plus")}<span>Bulk upload</span></button>
       <button type="button" class="button-secondary" data-action="create">New album</button>
     </div>
-    <p class="list-note" data-paused hidden>Adding new photos is paused right now. Everything you've saved is still here.</p>
+    <p class="list-note" data-paused hidden>Uploads are off right now. Your photos are safe.</p>
     <div class="album-tools">
       <div class="search-field"><label for="album-search">Find an album</label>
         <input id="album-search" type="search" autocomplete="off"></div>
@@ -145,7 +145,7 @@ async function loadList(run = generation) {
   } catch (error) {
     if (run !== generation || !els) return;
     console.error("Album list error:", error.code);
-    els.grid.replaceChildren(message("Couldn't load your albums", "Please check the internet connection and try again."));
+    els.grid.replaceChildren(message("Couldn't load your albums", "Check your internet. Then try again."));
   }
 }
 
@@ -158,7 +158,7 @@ async function drawList() {
   els.more.hidden = matches.length <= visible.length;
   if (!visible.length) {
     els.grid.replaceChildren(albums.length ? message("Nothing found", "Try a different word.")
-      : message("No albums yet", "Bulk upload photos from your phone, or make a new album."));
+      : message("No albums yet", "Tap “Bulk upload” to start."));
     return;
   }
   els.grid.replaceChildren(...visible.map(album => {
@@ -267,8 +267,8 @@ async function showAlbum(id, run) {
     back.href = "#/albums";
     back.textContent = "See all albums";
     body.replaceChildren(stateMessage({
-      icon: "album", title: error.status === 404 ? "That album isn't here anymore" : "Couldn't open this album",
-      message: error.status === 404 ? "Its photos are still in Photos." : error.message
+      icon: "album", title: error.status === 404 ? "This album is gone" : "Couldn't open this album",
+      message: error.status === 404 ? "The photos are still in Photos." : error.message
     }), back);
     return;
   }
@@ -280,7 +280,7 @@ async function showAlbum(id, run) {
     <a class="back-link" href="#/albums">‹ All albums</a>
     <div class="album-actions">
       <button type="button" data-action="add">${iconSvg("plus")}<span>Bulk upload</span></button>
-      <button type="button" class="toggle" data-action="choose" aria-pressed="false">Choose photos</button>
+      <button type="button" class="toggle" data-action="choose" aria-pressed="false">Select</button>
       <button type="button" class="button-secondary" data-action="rename">Rename</button>
       <button type="button" class="button-secondary" data-action="delete">Delete album</button>
     </div>
@@ -291,10 +291,10 @@ async function showAlbum(id, run) {
     <div class="grid-more"><button type="button" class="button-secondary" data-action="more" hidden>Show more photos</button></div>
     <div class="choose-bar choose-bar-album" data-choose-bar hidden>
       <p class="choose-count" role="status" aria-live="polite"></p>
-      <button type="button" data-action="copy" disabled>Add to another album</button>
-      <button type="button" data-action="move" disabled>Move to an album</button>
+      <button type="button" data-action="copy" disabled>Add to album</button>
+      <button type="button" data-action="move" disabled>Move to album</button>
       <button type="button" data-action="cover" disabled>Use as cover</button>
-      <button type="button" data-action="remove" disabled>Remove from album</button>
+      <button type="button" data-action="remove" disabled>Take out</button>
       <button type="button" class="button-secondary" data-action="done">Done</button>
     </div>`;
   els = { ...pick("[data-action]"), grid: find(".photo-grid"), count: find(".list-count"), missing: find("[data-missing]"), bar: find("[data-choose-bar]"), chosen: find(".choose-count") };
@@ -305,7 +305,7 @@ async function showAlbum(id, run) {
     save: async name => {
       open.album = (await api.editAlbum(open.album.id, { name })).album;
       heading.textContent = open.album.name;
-      toast("The album has a new name ♡", { tone: "success" });
+      toast("Name changed ♡", { tone: "success" });
     }
   }));
   els.delete.addEventListener("click", deleteAlbum);
@@ -374,15 +374,15 @@ function drawAlbum() {
   const gone = mine.missing.length;
   els.count.textContent = plural(mine.album.count, "photo");
   els.missing.hidden = !gone;
-  els.missing.querySelector("p").textContent = `${plural(gone, "photo")} in this album ${gone === 1 ? "has" : "have"} since been deleted.`;
+  els.missing.querySelector("p").textContent = `${plural(gone, "photo")} here ${gone === 1 ? "was" : "were"} deleted.`;
   els.more.hidden = !mine.next;
   els.choose.disabled = !mine.photos.length;
   if (!mine.photos.length) {
-    els.grid.replaceChildren(message("This album is empty", "Tap “Bulk upload”, or open Photos and choose some to add here.", "photo"));
+    els.grid.replaceChildren(message("This album is empty", "Tap “Bulk upload” to add photos.", "photo"));
     return;
   }
   drawTiles(els.grid, mine.photos, mine);
-  fillTiles(els.grid, mine.photos, () => mine === open).catch(() => toast("Couldn't load some photos. Please try again.", { tone: "error" }));
+  fillTiles(els.grid, mine.photos, () => mine === open).catch(() => toast("Couldn't load some photos. Try again.", { tone: "error" }));
 }
 
 function openViewerAt(id) {
@@ -425,7 +425,7 @@ function setChoosing(value) {
 }
 function drawChosen() {
   const count = open.chosen.size;
-  els.chosen.textContent = count ? `${plural(count, "photo")} chosen` : "Tap photos to choose them";
+  els.chosen.textContent = count ? `${plural(count, "photo")} picked` : "Tap the photos you want";
   for (const button of [els.copy, els.move, els.remove]) button.disabled = !count;
   els.cover.disabled = count !== 1;
 }
@@ -456,7 +456,7 @@ async function toAnother(move) {
   // Only leave this album once they're safely in the other one.
   if (move) {
     try { await inSteps(refs, some => api.removeFromAlbum(mine.album.id, some)); } catch {
-      return toast(`They're in “${target.name}” now, but are still here too. You can remove them from this album.`, { tone: "error" });
+      return toast(`Added to “${target.name}”. They're still here too.`, { tone: "error" });
     }
   }
   if (mine === open) await afterChange(`${move ? "Moved" : "Added"} ${plural(refs.length, "photo")} to “${target.name}” ♡`);
@@ -466,13 +466,13 @@ async function removeChosen() {
   const mine = open;
   const refs = chosenRefs();
   if (!await confirmDialog({
-    title: `Remove ${plural(refs.length, "photo")} from this album?`,
-    message: "They stay in Photos, and in any other albums they're in.",
-    confirmLabel: "Remove from album", cancelLabel: "Keep them here", returnFocus: els.remove
+    title: `Take ${plural(refs.length, "photo")} out of this album?`,
+    message: "You'll still have them in Photos.",
+    confirmLabel: "Take out", cancelLabel: "Keep here", returnFocus: els.remove
   }) || mine !== open) return;
   try {
     await inSteps(refs, some => api.removeFromAlbum(mine.album.id, some));
-    await afterChange(`Removed ${plural(refs.length, "photo")} from the album. They're still in Photos.`);
+    await afterChange("Done. They're still in Photos.");
   } catch (error) { problem(error); }
 }
 
@@ -483,7 +483,7 @@ async function setCover() {
     if (mine !== open) return;
     setChoosing(false);
     els.choose.focus();
-    toast("That's the album cover now ♡", { tone: "success" });
+    toast("New cover ♡", { tone: "success" });
   } catch (error) { problem(error); }
 }
 
@@ -500,14 +500,14 @@ async function tidy() {
 async function deleteAlbum() {
   const { album } = open;
   if (!await confirmDialog({
-    title: `Delete the album “${album.name}”?`,
-    message: `Only the album goes away. ${album.count ? `Its ${plural(album.count, "photo")} will still be in Photos.` : ""}`,
+    title: `Delete “${album.name}”?`,
+    message: "Your photos won't be deleted.",
     confirmLabel: "Delete album", cancelLabel: "Keep it", danger: true, returnFocus: els.delete
   })) return;
   try {
     await api.deleteAlbum(album.id);
     albums = albums.filter(a => a.id !== album.id);
-    toast(`The album “${album.name}” was deleted. Its photos are still in Photos.`, { tone: "success" });
+    toast("Album deleted. Your photos are still in Photos.", { tone: "success" });
     location.hash = "#/albums";
   } catch (error) { problem(error); }
 }

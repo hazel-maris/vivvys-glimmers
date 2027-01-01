@@ -8,7 +8,7 @@ import { confirmDialog } from "../ui.js";
 import { cancelImport, currentImport, dismissImport, pauseImport, resumeImport, retryFailed, unfinishedImport } from "./manager.js";
 import { openImport } from "./dialog.js";
 import { previewTile } from "./previews.js";
-import { describeReason, formatBytes } from "./plan.js";
+import { describeReason } from "./plan.js";
 
 const panel = document.getElementById("import-panel");
 const q = selector => panel.querySelector(selector);
@@ -26,11 +26,11 @@ const buttons = Object.fromEntries(["pause", "resume", "retry", "cancel", "conti
 
 const n = value => value.toLocaleString();
 const STOPPED = {
-  imports_paused: "Adding new photos is paused right now. Saved photos are safe. Please try again later.",
-  daily_limit: "That's the most that can be uploaded in one day. Please carry on tomorrow.",
-  library_full: "The photo library is full, so the rest can't be added.",
-  unauthorized: "You've been signed out. Sign in again to carry on.",
-  cancelled: "This upload was cancelled."
+  imports_paused: "Uploads are off right now. Try again later.",
+  daily_limit: "That's all for today. Keep going tomorrow.",
+  library_full: "There's no more room for photos.",
+  unauthorized: "Please sign in again.",
+  cancelled: "Upload stopped."
 };
 
 let timer = null;
@@ -47,9 +47,9 @@ function rows(target, entries) {
   }));
 }
 const reconciliation = t => [
-  ["Chosen", n(t.total)], ["Newly saved", n(t.saved)], ["Already here", n(t.present)],
-  ["Can't be uploaded", n(t.unsupported)], ["Failed", n(t.failed)],
-  ...(t.cancelled ? [["Cancelled", n(t.cancelled)]] : []), ["Still to do", n(t.remaining)]
+  ["Chosen", n(t.total)], ["Saved", n(t.saved)], ["Already had", n(t.present)],
+  ["Not photos", n(t.unsupported)], ["Didn't work", n(t.failed)],
+  ...(t.cancelled ? [["Not uploaded", n(t.cancelled)]] : []), ["Left to do", n(t.remaining)]
 ];
 const show = visible => Object.entries(buttons).forEach(([name, button]) => {
   // Don't let a button vanish from under the keyboard.
@@ -77,9 +77,9 @@ function draw() {
   if (panel.hidden) { albums.replaceChildren(); problems.replaceChildren(); counts.replaceChildren(); lastSpoken = live.textContent = line.textContent = tip.textContent = ""; heading.textContent = "Uploading photos"; bar.value = 0; show([]); return; }
 
   if (!current) {
-    heading.textContent = "An upload isn't finished";
+    heading.textContent = "Your upload isn't done";
     line.textContent = `${n(earlier.saved + earlier.present)} of ${plural(earlier.total, "photo")} saved.`;
-    tip.textContent = "Your browser needs you to choose the same folders or photos again. Saved ones won't be uploaded twice.";
+    tip.textContent = "Tap “Finish upload”. Then pick the same photos again.";
     bar.hidden = false;
     bar.max = earlier.total || 1;
     bar.value = earlier.saved + earlier.present;
@@ -96,19 +96,19 @@ function draw() {
   const pausing = engine.running && !engine.going && engine.status === "paused";
   const percent = t.total ? Math.floor(((t.total - engine.remaining) / t.total) * 100) : 0;
 
-  heading.textContent = finished ? (engine.status === "cancelled" ? "Upload cancelled" : t.failed ? "Upload finished, with some problems" : "Upload finished ♡")
-    : engine.going ? "Uploading photos" : engine.status === "stopped" ? "Upload stopped" : pausing ? "Pausing..." : "Upload paused";
+  heading.textContent = finished ? (engine.status === "cancelled" ? "Upload stopped" : t.failed ? "Almost all done" : "All done ♡")
+    : engine.going ? "Uploading photos" : engine.status === "stopped" ? "Upload stopped" : pausing ? "Pausing..." : "Paused";
   bar.hidden = finished;
   bar.max = t.bytes || 1;
   bar.value = Math.min(t.bytes, engine.bytesSent);
   line.textContent = finished
-    ? `${plural(safe, "photo")} safely saved.`
-    : `${n(safe)} of ${plural(t.total, "photo")} saved · ${formatBytes(engine.bytesSent)} of ${formatBytes(t.bytes)}`;
+    ? `${plural(safe, "photo")} saved.`
+    : `${n(safe)} of ${plural(t.total, "photo")} saved`;
   tip.textContent = finished
-    ? "Your originals are still on your device. Keep a separate backup of them."
-    : engine.status === "stopped" ? STOPPED[engine.stopReason] || "Couldn't reach the photo service. Tap “Resume” to try again."
-      : navigator.onLine === false ? "No internet connection. It will carry on by itself when you're back online."
-        : "Keep this page open and your screen on. If it closes, come back and choose the same photos again: saved ones won't be uploaded twice.";
+    ? t.failed && engine.status !== "cancelled" ? `${plural(t.failed, "photo")} didn't work.` : "Keep the photos on your phone too."
+    : engine.status === "stopped" ? STOPPED[engine.stopReason] || "Something went wrong. Tap “Keep going”."
+      : navigator.onLine === false ? "No internet. It will start again by itself."
+        : "Keep this page open.";
 
   rows(counts, reconciliation(finished && job.server && engine.status !== "cancelled" ? job.server : { ...t, remaining: engine.remaining }));
   const perAlbum = [...engine.albums];
@@ -152,9 +152,9 @@ buttons.continue.addEventListener("click", () => openImport({ opener: buttons.co
 buttons.dismiss.addEventListener("click", async () => {
   const earlier = !currentImport() && unfinishedImport();
   if (earlier?.remaining && !await confirmDialog({
-    title: "Leave this upload unfinished?",
-    message: `${plural(earlier.remaining, "photo")} won't be uploaded. Everything already saved stays.`,
-    confirmLabel: "Leave it", cancelLabel: "Go back", returnFocus: buttons.dismiss
+    title: "Stop this upload?",
+    message: "Saved photos stay saved.",
+    confirmLabel: "Stop", cancelLabel: "Go back", returnFocus: buttons.dismiss
   })) return;
   dismissImport();
   draw();
@@ -163,9 +163,9 @@ buttons.dismiss.addEventListener("click", async () => {
 buttons.cancel.addEventListener("click", async () => {
   const left = currentImport()?.engine.remaining || 0;
   const sure = await confirmDialog({
-    title: "Cancel the rest?",
-    message: `${plural(left, "photo")} won't be uploaded. Photos already saved stay saved, and nothing on your device changes.`,
-    confirmLabel: "Cancel the rest", cancelLabel: "Keep going", danger: true, returnFocus: buttons.cancel
+    title: "Stop uploading?",
+    message: `Saved photos stay saved. ${plural(left, "photo")} won't be uploaded.`,
+    confirmLabel: "Stop", cancelLabel: "Keep going", danger: true, returnFocus: buttons.cancel
   });
   if (sure) { await cancelImport(); draw(); }
 });

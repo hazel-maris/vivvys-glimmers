@@ -8,7 +8,7 @@ import { allAlbums, sortAlbums } from "../albums-data.js";
 import { plural } from "../collections.js";
 import { openDialog, setBusy } from "../ui.js";
 import { rememberedFolders, startImport } from "./manager.js";
-import { describeGroup, describeProblems, formatBytes, groupByFolder, groupNotes, IMPORT_ACCEPT, problemWith } from "./plan.js";
+import { describeGroup, describeProblems, groupByFolder, groupNotes, IMPORT_ACCEPT, problemWith } from "./plan.js";
 import { clearPreviews, previewTile } from "./previews.js";
 
 const dialog = document.getElementById("import-dialog");
@@ -48,12 +48,12 @@ export async function openImport({ opener, album = null, job = null } = {}) {
   addTo = null;
   errorText.textContent = "";
   notice.hidden = true;
-  title.textContent = job ? "Carry on with your upload" : album ? `Bulk upload to “${album.name}”` : "Bulk upload";
+  title.textContent = job ? "Finish your upload" : album ? `Add to “${album.name}”` : "Bulk upload";
   intro.textContent = job
-    ? "Choose the same folders or photos again. Anything already saved is recognized and won't be uploaded twice."
+    ? "Pick the same photos again. We'll skip the ones you already saved."
     : album
-      ? `Everything you choose goes into “${album.name}”. Your photos stay on your device too.`
-      : "Your photos stay on your device. This saves a copy of each one here.";
+      ? "Pick the photos you want in this album."
+      : "Pick your photos. They stay on your phone too.";
   folderButton.hidden = !FOLDERS;
   render();
   openDialog(dialog, { returnFocus: opener });
@@ -143,10 +143,8 @@ function take(input, wantedFolders) {
 
   notice.hidden = !(found.loose.length && !preset);
   notice.textContent = wantedFolders
-    ? "Your phone gave us these photos without saying which folder they're in, so we can't tell which album they belong to. " +
-      "Choose one album's photos at a time: type the album's name below, then keep adding photos to it."
-    : "Photos chosen this way don't say which album they came from. Type the album's name below. " +
-      "You can keep adding more photos to the same album.";
+    ? "We couldn't see your albums. Pick one album at a time."
+    : "Pick one album at a time. Type its name below.";
   addTo = null;
   render();
   const input2 = focusGroup && list.querySelector(`[data-uid="${focusGroup.uid}"] input[type="text"]`);
@@ -179,14 +177,14 @@ const element = (tag, { text, className, ...rest } = {}, ...children) => {
 
 function options(group) {
   const list = [
-    ["new", "Make a new album"],
-    ["unfiled", "No album (just Photos)"],
+    ["new", "A new album"],
+    ["unfiled", "No album"],
     ["skip", "Don't upload these"]
   ];
   const others = groups.filter(other => other !== group && other.target.kind === "new" && other.target.name.trim());
   return [
     ...list.map(([value, label]) => element("option", { value, text: label })),
-    ...(others.length ? [element("optgroup", { label: "Put together with" },
+    ...(others.length ? [element("optgroup", { label: "Same album as" },
       ...others.map(other => element("option", { value: `same:${other.uid}`, text: other.target.name })))] : []),
     ...(albums.length ? [element("optgroup", { label: "Your albums" },
       ...albums.map(album => element("option", { value: `album:${album.id}`, text: album.name })))] : [])
@@ -221,7 +219,7 @@ function previews(group) {
   }
   const left = usable.length - p.drawn.size;
   p.more.hidden = left <= 0;
-  p.more.textContent = `Show more (${left.toLocaleString()} more)`;
+  p.more.textContent = `Show ${left.toLocaleString()} more`;
   describeInfo(group);
   return [p.grid, p.more, p.info, p.advice];
 }
@@ -231,12 +229,14 @@ function previews(group) {
 function describeInfo(group) {
   const { info, advice, drawn, read, dates, places } = group.previews;
   info.hidden = !drawn.size;
-  if (read < drawn.size) { info.textContent = "Checking when and where they were taken..."; return; }
+  if (read < drawn.size) { info.textContent = "Looking for dates and places..."; return; }
   const part = n => `${n.toLocaleString()} of ${read.toLocaleString()}`;
-  info.textContent = `Date found: ${part(dates)}. Place found: ${part(places)}.`;
+  info.textContent = dates === read && places === read ? "Dates and places found ♡"
+    : !dates && !places ? "No dates or places found."
+      : `Dates found: ${part(dates)}. Places found: ${part(places)}.`;
   advice.hidden = !(dates && !places);
-  advice.textContent = "These photos don't say where they were taken. Some phones remove the place before a website can see it. " +
-    `To keep it, ${FOLDERS ? "try “Choose folders”, or " : ""}copy the photos to a computer with a cable and upload them from there.`;
+  // Only a copy made over a cable is sure to keep the place (see docs/import-guide.md).
+  advice.textContent = "No places found. Want them? Ask for help before you upload.";
 }
 
 function card(group) {
@@ -253,11 +253,11 @@ function card(group) {
     notes.replaceChildren();
     for (const note of groupNotes(group, groups, albums)) {
       const line = element("p", { text: note.kind === "exists"
-        ? `You already have an album called “${note.album.name}”. This will make a second one.`
-        : "Another folder here has the same album name. They'll be two separate albums." });
+        ? `You already have an album called “${note.album.name}”.`
+        : "Two albums have this same name." });
       notes.append(line);
       if (note.kind === "exists") {
-        const merge = element("button", { type: "button", className: "button-secondary", text: "Add to the album I have" });
+        const merge = element("button", { type: "button", className: "button-secondary", text: "Use that album" });
         merge.addEventListener("click", () => { setTarget({ kind: "album", id: note.album.id }); });
         notes.append(merge);
       }
@@ -277,19 +277,19 @@ function card(group) {
   name.addEventListener("input", () => { group.touched = true; group.target.name = name.value; drawNotes(); });
   name.addEventListener("change", () => { if (groups.length > 1) queueMicrotask(refreshOptions); });
 
-  const facts = `${plural(group.count, "photo")} · ${formatBytes(group.bytes)}`;
+  const facts = plural(group.count, "photo");
   const problems = describeProblems(group.problems);
   const li = element("li", { className: `import-group${group.target.kind === "skip" ? " is-skipped" : ""}`, "data-uid": group.uid },
     // Pictures say more than folder and file names; screen readers still get the name.
     element("h3", { className: "visually-hidden", text: group.path || "Photos you chose" }),
     ...previews(group),
-    element("p", { className: "import-facts", text: group.count ? facts : "No photos that can be uploaded" }),
-    ...(problems ? [element("p", { className: "import-problem", text: `Will be left out: ${problems}.` })] : []),
-    ...(group.hidden ? [element("p", { className: "field-note", text: `This is a hidden folder, usually small copies your phone makes. It's left out${preset ? "" : " unless you choose an album"}.` })] : []),
+    element("p", { className: "import-facts", text: group.count ? facts : "No photos here" }),
+    ...(problems ? [element("p", { className: "import-problem", text: `Skipping ${problems}.` })] : []),
+    ...(group.hidden ? [element("p", { className: "field-note", text: "These are small copies. You can skip them." })] : []),
     // Opened from an album: it's already decided.
     ...(preset ? [] : [element("div", { className: "field" }, element("label", { for: select.id, text: "Put them in" }), select), nameField, notes]));
   if (!group.path && !preset) {
-    const more = element("button", { type: "button", className: "button-secondary", text: "Add more photos to this one" });
+    const more = element("button", { type: "button", className: "button-secondary", text: "Add more photos" });
     more.addEventListener("click", () => { addTo = group; photoInput.click(); });
     li.append(more);
   }
@@ -321,13 +321,13 @@ function render() {
   const made = going.filter(group => group.target.kind === "new").length;
   summary.hidden = !groups.length;
   summary.textContent = count
-    ? `Ready to upload ${plural(count, "photo")} (${formatBytes(going.reduce((sum, group) => sum + group.bytes, 0))})` +
-      `${preset ? ` to “${preset.name}”` : made ? `. ${plural(made, "new album")} will be made` : ""}.`
-    : "Nothing chosen to upload yet.";
+    ? `Ready: ${plural(count, "photo")}` +
+      `${preset ? ` to “${preset.name}”` : made ? `, ${plural(made, "new album")}` : ""}.`
+    : "No photos picked yet.";
   startButton.hidden = !groups.length;
   startButton.disabled = !count;
-  folderButton.textContent = groups.length ? "Choose another folder" : "Choose folders";
-  photosButton.textContent = groups.length ? (preset ? "Choose more photos" : "Choose photos for another album") : "Choose photos";
+  folderButton.textContent = groups.length ? "Pick another folder" : "Pick a folder";
+  photosButton.textContent = groups.length ? (preset ? "Pick more photos" : "Start another album") : "Pick photos";
   folderButton.classList.toggle("button-secondary", Boolean(preset) || groups.length > 0);
   photosButton.classList.toggle("button-secondary", (FOLDERS && !preset) || groups.length > 0);
 }
@@ -341,7 +341,7 @@ startButton.addEventListener("click", async () => {
   const going = kept();
   const unnamed = going.find(group => group.target.kind === "new" && !group.target.name.trim());
   if (unnamed) {
-    errorText.textContent = "Please give this album a name.";
+    errorText.textContent = "Type a name for this album.";
     document.getElementById(`import-group-${unnamed.uid}-name`).focus();
     return;
   }

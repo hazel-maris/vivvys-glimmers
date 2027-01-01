@@ -172,7 +172,7 @@ async function showItem(index) {
   image.onerror = () => {
     if (token !== showToken) return;
     loading.textContent = item.thumb === "unsupported"
-      ? "This photo is safely saved, but this browser can't show HEIC photos. “Save original” gets the photo itself."
+      ? "This photo is saved, but can't be shown here. Tap “Save original” to get it."
       : "Couldn't display this photo.";
   };
   image.alt = describe(item, gallery.index, total);
